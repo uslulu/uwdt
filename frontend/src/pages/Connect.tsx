@@ -474,7 +474,7 @@ export default function Connect() {
     return () => { clearInterval(timer); window.removeEventListener('focus', tick); };
   }, [tunnelState]);
   const recentTraffic = stats && stats.active > 0 && stats.receivedAt > 0 && clock - stats.receivedAt < 15000;
-  const unknown = ruleState.includes('helper завершился') || ruleState === 'Состояние неизвестно' || health.startsWith('Не удалось') || health.includes('не удалось');
+  const unknown = health.toLowerCase().includes('не удалось');
   const recoveryFailed = ruleState.startsWith('Ошибка восстановления сети');
   const title = recoveryFailed ? 'Восстановление сети не подтверждено'
     : tunnelState !== 'connected' ? STATUS_TITLE[tunnelState]

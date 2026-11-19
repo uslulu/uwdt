@@ -4,7 +4,7 @@ package backend
 // забирать трафик в пустоту. Каналов нет дольше deadAfter — маршруты туннеля
 // снимаются (интернет напрямую), ядро забывает протухшие креды и баны TURN и
 // поднимает каналы заново; каналы вернулись — маршруты туннеля возвращаются.
-// После сна все каналы рвутся сразу: их TCP к TURN мертвы.
+// После сна пересоздаём каналы, а маршруты меняем только при длительной потере связи.
 
 import (
 	"fmt"
@@ -55,6 +55,8 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 	t := time.NewTicker(watchTick)
 	defer t.Stop()
 	last := wallNow()
+	var lastRemovalAttempt, lastRestoreAttempt time.Time
+	routeRemovalFailed := false
 	for {
 		select {
 		case <-eventsDone:
@@ -75,20 +77,8 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			// Проснулись: даём сети и каналам время, ядро — с чистого листа
 			h.lastActiveAt = now
 			h.lastResetAt = now
-			up := h.tunnelUp
 			h.active = 0 // статистика до сна больше не подтверждает связь
 			b.mu.Unlock()
-			if up {
-				if err := wg.SetTunnelRoutes(false); err != nil {
-					b.reportHealth("После сна не удалось запросить снятие маршрутов. Переподключите туннель. Ошибка: " + err.Error())
-				} else {
-					b.mu.Lock()
-					h.degraded = true
-					b.mu.Unlock()
-					b.onEvent("degraded", true)
-					b.reportHealth("Восстановление после сна: маршруты IPv4 туннеля сняты. Переподключаю каналы.")
-				}
-			}
 			core.ResetSessionState()
 			// TCP-соединения к TURN за время сна умерли, но выглядят живыми, пока
 			// запись в них не упадёт; трафик тем временем уходит в пустоту
@@ -102,11 +92,15 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 		b.mu.Unlock()
 
 		switch {
-		case up && !deg && act == 0 && silent > deadAfter:
+		case up && !deg && act == 0 && silent > deadAfter && now.Sub(lastRemovalAttempt) >= deadAfter:
 			if err := wg.SetTunnelRoutes(false); err != nil {
-				b.reportHealth("Не удалось запросить снятие маршрутов. Переподключите туннель. Ошибка: " + err.Error())
+				lastRemovalAttempt = now
+				routeRemovalFailed = true
+				b.log("[СТОРОЖ] Снятие маршрутов: " + err.Error())
+				b.reportHealth("Каналы к серверу отсутствуют. Не удалось снять маршруты туннеля. Переподключите UWDT.")
 				continue
 			}
+			routeRemovalFailed = false
 			core.ResetSessionState()
 			b.mu.Lock()
 			h.degraded = true
@@ -115,18 +109,22 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			b.onEvent("degraded", true)
 			b.reportHealth("Каналы к серверу отсутствуют. Маршруты IPv4 туннеля сняты. Восстанавливаю связь.")
 			b.log(fmt.Sprintf("[СТОРОЖ] Нет каналов к серверу %s — интернет пока напрямую, восстанавливаю", silent.Round(time.Second)))
-		case deg && act > 0:
+		case (deg || routeRemovalFailed) && act > 0 && now.Sub(lastRestoreAttempt) >= deadAfter:
 			if err := wg.SetTunnelRoutes(true); err != nil {
-				b.reportHealth("Не удалось запросить восстановление маршрутов. Переподключите туннель. Ошибка: " + err.Error())
+				lastRestoreAttempt = now
+				b.log("[СТОРОЖ] Восстановление маршрутов: " + err.Error())
+				b.reportHealth("Каналы вернулись, но не удалось восстановить маршруты туннеля. Переподключите UWDT.")
 				continue
 			}
+			routeRemovalFailed = false
+			lastRemovalAttempt, lastRestoreAttempt = time.Time{}, time.Time{}
 			b.mu.Lock()
 			h.degraded = false
 			b.mu.Unlock()
 			b.onEvent("degraded", false)
 			b.onEvent("health", "")
 			b.log("[СТОРОЖ] Каналы вернулись — трафик снова через туннель")
-		case needReset:
+		case needReset && act == 0:
 			b.reportHealth("Автовосстановление затянулось. Переподключите туннель; если это не поможет — перезапустите UWDT. Повторяю восстановление каналов.")
 			core.ResetSessionState()
 			b.mu.Lock()
