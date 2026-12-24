@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { IconSettings2, IconX, IconHeartFilled, IconBug, IconAlertTriangle, IconChevronRight } from '@tabler/icons-react';
 import { settingsStore } from '../lib/store';
 import type { AppSettings } from '../lib/types';
-import { SetAutoStart, GetAutoStart, GetVersion, GenerateReport, GetObfsAccepted, SetObfsAccepted, SetObfsMode, GetExcludes, GetRussiaDirect } from '../../wailsjs/go/backend/App';
+import { SetAutoStart, GetAutoStart, GetVersion, GenerateReport, GetObfsAccepted, SetObfsAccepted, SetObfsMode, GetExcludes, GetRussiaDirect, VKAccountStatus, LoginVKAccount, LogoutVKAccount } from '../../wailsjs/go/backend/App';
 import { directCount } from '../lib/presets';
 import Excludes from './Excludes';
 import './Excludes.css';
@@ -23,6 +23,8 @@ export default function Settings({ onClose }: Props) {
   const [showExcludes, setShowExcludes] = useState(false);
   const [excludeCount, setExcludeCount] = useState(0);
   const [russiaOn, setRussiaOn] = useState(false);
+  const [vkAccount, setVKAccount] = useState<string>();
+  const [vkAccountBusy, setVKAccountBusy] = useState(false);
   const loadExcludeSummary = () => {
     GetExcludes().then(l => setExcludeCount(directCount(l ?? []))).catch(() => {});
     GetRussiaDirect().then(r => setRussiaOn(!!r?.enabled)).catch(() => {});
@@ -48,6 +50,7 @@ export default function Settings({ onClose }: Props) {
       update('obfsAccepted', v);
     }).catch(() => {});
     GetVersion().then(setVersion).catch(() => {});
+    VKAccountStatus().then(setVKAccount).catch(e => toastStore.show(String(e), 4000));
     loadExcludeSummary();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -88,6 +91,19 @@ export default function Settings({ onClose }: Props) {
     }
   };
 
+  const updateVKAccount = async (signOut = false) => {
+    setVKAccountBusy(true);
+    try {
+      await (signOut ? LogoutVKAccount() : LoginVKAccount());
+      setVKAccount(await VKAccountStatus());
+      toastStore.show(signOut ? 'Сессия VK удалена. Переподключитесь к туннелю.' : 'Аккаунт VK подключён. Переподключитесь к туннелю.', 4000);
+    } catch (e) {
+      toastStore.show(String(e), 4000);
+    } finally {
+      setVKAccountBusy(false);
+    }
+  };
+
   return (
     <>
       <div className="st-overlay" onClick={onClose}>
@@ -121,6 +137,20 @@ export default function Settings({ onClose }: Props) {
               <button type="button" className={`st-seg-btn${settings.turnTcp ? ' st-seg-btn--active' : ''}`} onClick={() => update('turnTcp', true)}>TCP</button>
             </div>
           </div>
+
+          {vkAccount && vkAccount !== 'unsupported' && (
+            <div className="st-row">
+              <span>Аккаунт VK</span>
+              <div className="st-segment">
+                <button type="button" className="st-seg-btn" disabled={vkAccountBusy} onClick={() => updateVKAccount()}>
+                  {vkAccountBusy ? 'Ожидание…' : vkAccount === 'linked' ? 'Войти заново' : 'Войти'}
+                </button>
+                {vkAccount === 'linked' && (
+                  <button type="button" className="st-seg-btn" disabled={vkAccountBusy} onClick={() => updateVKAccount(true)}>Выйти</button>
+                )}
+              </div>
+            </div>
+          )}
 
           <button type="button" className="st-row st-row--link" onClick={() => setShowExcludes(true)}>
             <span>Исключения из туннеля</span>

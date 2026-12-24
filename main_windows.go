@@ -79,6 +79,10 @@ func stopTray() {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--vk-account-window" {
+		backend.RunVKAccountWindowWindows(os.Args[2])
+		return
+	}
 	// Окно ручной капчи ВК — отдельный процесс, до single-instance lock и Wails
 	if len(os.Args) > 2 && os.Args[1] == "--captcha-window" {
 		backend.RunCaptchaWindowWindows(os.Args[2:])

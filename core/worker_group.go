@@ -490,6 +490,10 @@ func normalizeVKJoinHash(input string) string {
 		return ""
 	}
 
+	if code := workspaceCode(s); code != "" {
+		return workspaceLinkPrefix + code
+	}
+
 	lower := strings.ToLower(s)
 	if idx := strings.Index(lower, "/call/join/"); idx >= 0 {
 		s = s[idx+len("/call/join/"):]

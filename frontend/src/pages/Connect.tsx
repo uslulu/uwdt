@@ -574,7 +574,7 @@ export default function Connect() {
     }
     const hashes = (cur.hashes ?? []).filter(h => h.trim());
     if (hashes.length === 0) {
-      toastStore.show('Добавьте хеши в профиле сервера');
+      toastStore.show('Добавьте ссылку на звонок в профиле сервера');
       connectingRef.current = false;
       return;
     }

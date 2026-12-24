@@ -42,7 +42,7 @@ func TestConnect_NoHashes(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for empty hashes")
 	}
-	if err != nil && err.Error() != "нет хешей VK" {
+	if err != nil && err.Error() != "нет ссылок на звонки VK или VK WorkSpace" {
 		t.Errorf("unexpected error: %v", err)
 	}
 }

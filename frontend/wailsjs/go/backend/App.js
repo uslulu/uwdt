@@ -141,3 +141,19 @@ export function SetObfsMode(arg1) {
 export function SetRussiaDirect(arg1) {
   return window['go']['backend']['App']['SetRussiaDirect'](arg1);
 }
+
+export function VKAccountStatus() {
+  return window['go']['backend']['App']['VKAccountStatus']();
+}
+
+export function LoginVKAccount() {
+  return window['go']['backend']['App']['LoginVKAccount']();
+}
+
+export function LogoutVKAccount() {
+  return window['go']['backend']['App']['LogoutVKAccount']();
+}
+
+export function CreateWorkspaceCall() {
+  return window['go']['backend']['App']['CreateWorkspaceCall']();
+}

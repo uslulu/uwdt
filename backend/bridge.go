@@ -62,10 +62,10 @@ func (b *Bridge) Connect(params ConnectParams) error {
 		b.mu.Unlock()
 	}
 
-	hashes := params.Hashes
+	hashes := core.ParseHashes(strings.Join(params.Hashes, "\n"))
 	if len(hashes) == 0 {
 		resetRunning()
-		return fmt.Errorf("нет хешей VK")
+		return fmt.Errorf("нет ссылок на звонки VK или VK WorkSpace")
 	}
 
 	workers := params.Workers
@@ -78,16 +78,23 @@ func (b *Bridge) Connect(params ConnectParams) error {
 		deviceID = b.store.DeviceID()
 	}
 
+	cookies, err := loadVKAccountSession()
+	if err != nil {
+		resetRunning()
+		return err
+	}
+
 	cfg := core.Config{
-		PeerAddr:    params.PeerAddr,
-		Password:    params.Password,
-		Hashes:      hashes,
-		DeviceID:    deviceID,
-		Workers:     workers,
-		CaptchaMode: params.CaptchaMode,
-		ObfsMode:    params.ObfsMode,
-		Fingerprint: params.Fingerprint,
-		TurnTCP:     params.TurnTCP,
+		VKAccountCookies: cookies,
+		PeerAddr:         params.PeerAddr,
+		Password:         params.Password,
+		Hashes:           hashes,
+		DeviceID:         deviceID,
+		Workers:          workers,
+		CaptchaMode:      params.CaptchaMode,
+		ObfsMode:         params.ObfsMode,
+		Fingerprint:      params.Fingerprint,
+		TurnTCP:          params.TurnTCP,
 	}
 
 	// Новое подключение — с чистого листа: без прошлых банов TURN и протухших кредов

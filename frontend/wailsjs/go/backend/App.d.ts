@@ -71,3 +71,9 @@ export function SetObfsAccepted(arg1:boolean):Promise<void>;
 export function SetObfsMode(arg1:string):Promise<void>;
 
 export function SetRussiaDirect(arg1:boolean):Promise<backend.RussiaInfo>;
+
+export function VKAccountStatus(): Promise<string>;
+export function LoginVKAccount(): Promise<void>;
+export function LogoutVKAccount(): Promise<void>;
+
+export function CreateWorkspaceCall():Promise<string>;

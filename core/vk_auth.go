@@ -370,6 +370,12 @@ func shouldRetryVKCallsOutdatedToken(err error) bool {
 }
 
 func fetchVkCreds(ctx context.Context, link string, streamID int) (string, string, []string, error) {
+	if code := workspaceCode(link); code != "" {
+		return fetchWorkspaceTURN(ctx, code)
+	}
+	if ac := getActiveCore(); ac != nil && ac.cfg.VKAccountCookies != "" {
+		return fetchVKAccountTURN(ctx, link, ac.cfg.VKAccountCookies)
+	}
 	if time.Now().Unix() < globalCaptchaLockout.Load() {
 		return "", "", nil, fmt.Errorf("CAPTCHA_WAIT_REQUIRED: global lockout active")
 	}

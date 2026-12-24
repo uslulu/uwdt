@@ -123,7 +123,7 @@ export default function EditServer({ server, onClose, onSave, onDelete }: Props)
             onClick={() => setHashOpen(true)}
           >
             <IconHash stroke={2} size={16} />
-            Хеши ({filledHashes}/4)
+            Ссылки на звонки ({filledHashes}/4)
           </button>
 
           <div className="sf-actions">

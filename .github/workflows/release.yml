@@ -88,6 +88,9 @@ jobs:
           retention-days: 7
 
   macos:
+    strategy:
+      matrix:
+        arch: [arm64, amd64]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,23 +110,27 @@ jobs:
 
       - name: Build UWDT.app
         env:
-          CGO_LDFLAGS: -framework UniformTypeIdentifiers
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          CGO_CFLAGS: -mmacosx-version-min=13.0
+          CGO_LDFLAGS: -mmacosx-version-min=13.0 -framework UniformTypeIdentifiers
         run: |
-          "$(go env GOPATH)/bin/wails" build -platform darwin/arm64
+          "$(go env GOPATH)/bin/wails" build -platform darwin/${{ matrix.arch }}
+          plutil -replace LSMinimumSystemVersion -string 13.0 build/bin/PWDTT.app/Contents/Info.plist
+          test "$(lipo -archs build/bin/PWDTT.app/Contents/MacOS/pwdtt)" = '${{ matrix.arch == 'amd64' && 'x86_64' || 'arm64' }}'
           codesign --force --deep --sign - build/bin/PWDTT.app
           codesign --verify --deep --strict build/bin/PWDTT.app
 
       # Бандл называется по wails.json (PWDTT.app) — переименовываем в UWDT.app
-      - name: Zip UWDT-macos-arm64.zip
+      - name: Package macOS archive
         run: |
           cd build/bin
           mv PWDTT.app UWDT.app
-          ditto -c -k --sequesterRsrc --keepParent UWDT.app UWDT-macos-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent UWDT.app UWDT-macos-${{ matrix.arch }}.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
-          path: build/bin/UWDT-macos-arm64.zip
+          name: macos-${{ matrix.arch }}
+          path: build/bin/UWDT-macos-${{ matrix.arch }}.zip
           retention-days: 7
 
   release:
@@ -146,3 +153,4 @@ jobs:
             dist/UWDT-windows-amd64.zip
             dist/UWDT-setup-windows-amd64.exe
             dist/UWDT-macos-arm64.zip
+            dist/UWDT-macos-amd64.zip

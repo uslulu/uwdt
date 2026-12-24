@@ -53,6 +53,8 @@ function startStats() {
 function stopStats() { if (statsTimer) { clearInterval(statsTimer); statsTimer = null; } }
 
 const mockApp: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+  CreateWorkspaceCall: async () => 'https://calls.myteam.mail.ru/join/dev-example',
+  VKAccountStatus: async () => 'unsupported',
   RuleStatus: async () => !connected ? 'При следующем подключении' : new URLSearchParams(location.search).has('error') ? 'Ошибка применения: 192.0.2.0/24 через Cisco' : 'Действует',
   RetryRules: async () => {},
   LoadCatalog: async () => sessionStorage.getItem('devCatalog') || '',

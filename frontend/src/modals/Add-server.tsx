@@ -205,7 +205,7 @@ export default function AddServer({ onClose, onAdd, onAddSubscription }: Props) 
 
           <button type="button" className="sf-hash-btn" onClick={() => setHashOpen(true)}>
             <IconHash stroke={2} size={16} />
-            Хеши ({filledHashes}/4)
+            Ссылки на звонки ({filledHashes}/4)
           </button>
 
           <button type="submit" className="ui-btn ui-btn--primary ui-btn--block" disabled={!name.trim() || !ip.trim() || saving}>

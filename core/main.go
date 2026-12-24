@@ -53,18 +53,19 @@ type Event struct {
 // ═══════════════════════════════════════════════════
 
 type Config struct {
-	PeerAddr    string   // адрес:порт VPS сервера
-	Password    string   // пароль подключения
-	Hashes      []string // хеши VK-звонков
-	DeviceID    string   // уникальный ID устройства
-	Workers     int      // количество воркеров (кратно 9)
-	Listen      string   // локальный адрес (default 127.0.0.1:9000)
-	TurnHost    string   // переопределение IP TURN
-	TurnPort    string   // переопределение порта TURN
-	CaptchaMode string   // auto/rjs/wv
-	ObfsMode    string   // audio/video
-	Fingerprint string   // chrome/android/ios/safari/firefox
-	TurnTCP     bool     // использовать TCP транспорт
+	VKAccountCookies string   // сессия VK для получения TURN-данных
+	PeerAddr         string   // адрес:порт VPS сервера
+	Password         string   // пароль подключения
+	Hashes           []string // хеши VK-звонков
+	DeviceID         string   // уникальный ID устройства
+	Workers          int      // количество воркеров (кратно 9)
+	Listen           string   // локальный адрес (default 127.0.0.1:9000)
+	TurnHost         string   // переопределение IP TURN
+	TurnPort         string   // переопределение порта TURN
+	CaptchaMode      string   // auto/rjs/wv
+	ObfsMode         string   // audio/video
+	Fingerprint      string   // chrome/android/ios/safari/firefox
+	TurnTCP          bool     // использовать TCP транспорт
 }
 
 // ═══════════════════════════════════════════════════
