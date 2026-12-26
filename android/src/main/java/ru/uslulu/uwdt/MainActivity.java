@@ -12,6 +12,7 @@ import android.widget.*;
 
 public final class MainActivity extends Activity {
     static { System.loadLibrary("uwdt"); }
+    private static boolean installed;
     static native byte[] runCore(byte[] link, String id);
     static native byte[] pollConfig();
     static native void stopCore();
@@ -47,6 +48,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!installed) {
+            Diagnostics.install(getApplicationContext());
+            installed = true;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView root = new ScrollView(this);
         root.setBackgroundColor(0xfffaf8f3);
@@ -60,8 +65,21 @@ public final class MainActivity extends Activity {
         root.addView(column);
         setContentView(root);
         label("UWDT", 36, 0xff302a26, 0).setTypeface(Typeface.SERIF, Typeface.BOLD);
-        label("ANDROID    /    1.11.0 BETA", 12, 0xff915139, 5);
+        label("ANDROID    /    1.11.0 BETA 2", 12, 0xff915139, 5);
         status = label("", 24, 0xff302a26, 48);
+        String report = SessionService.active ? "" : Diagnostics.last(this);
+        if (!report.isEmpty()) {
+            label("Прошлый сеанс · " + report, 14, 0xff915139, 12);
+            Button copy = new Button(this);
+            copy.setText("Скопировать код диагностики");
+            copy.setAllCaps(false);
+            copy.setOnClickListener(v -> {
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                    android.content.ClipData.newPlainText("UWDT", report));
+                copy.setText("Код скопирован");
+            });
+            column.addView(copy);
+        }
         label("Ссылка сервера", 15, 0xff625a52, 32);
         link = new EditText(this);
         link.setSingleLine(true);
@@ -93,12 +111,14 @@ public final class MainActivity extends Activity {
                 link.setError("Вставьте ссылку на сервер UWDT");
                 return;
             }
+            Diagnostics.mark(this, "01");
             Intent request = VpnService.prepare(this);
             if (request == null) connect();
             else startActivityForResult(request, 1);
         });
     }
     private void connect() {
+        Diagnostics.mark(this, "02");
         startForegroundService(new Intent(this, SessionService.class).putExtra("link", link.getText().toString()));
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);

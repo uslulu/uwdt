@@ -45,6 +45,7 @@ public final class SessionService extends Service implements Tunnel {
         status = "Подключение…";
         active = true;
         cancelled = false;
+        Diagnostics.mark(this, "03");
         startForeground(1, notification(status));
         new Thread(() -> runTunnel(link), "uwdt-session").start();
         return START_NOT_STICKY;
@@ -60,6 +61,7 @@ public final class SessionService extends Service implements Tunnel {
         final String device = id;
         FutureTask<byte[]> task = new FutureTask<>(() ->
             MainActivity.runCore(link.getBytes(StandardCharsets.UTF_8), device));
+        Diagnostics.mark(this, "04");
         new Thread(task, "uwdt-core").start();
         try {
             long deadline = SystemClock.elapsedRealtime() + 180000;
@@ -71,6 +73,7 @@ public final class SessionService extends Service implements Tunnel {
                     }
                     byte[] data = MainActivity.pollConfig();
                     if (data != null) {
+                        Diagnostics.mark(this, "05");
                         String text = new String(data, StandardCharsets.UTF_8);
                         StringBuilder cfg = new StringBuilder();
                         boolean local = false;
@@ -87,10 +90,14 @@ public final class SessionService extends Service implements Tunnel {
                                 cfg.append("ExcludedApplications = ").append(getPackageName()).append('\n');
                         }
                         if (!local) throw new IllegalArgumentException();
+                        Diagnostics.mark(this, "06");
                         Config config = Config.parse(new ByteArrayInputStream(cfg.toString().getBytes(StandardCharsets.UTF_8)));
                         if (cancelled) break;
+                        Diagnostics.mark(this, "07");
                         backend = new GoBackend(getApplicationContext());
+                        Diagnostics.mark(this, "08");
                         if (backend.setState(this, State.UP, config) != State.UP) throw new IllegalStateException();
+                        Diagnostics.mark(this, "09");
                         status = "VPN включён";
                         getSystemService(NotificationManager.class).notify(1, notification(status));
                     }
@@ -105,7 +112,7 @@ public final class SessionService extends Service implements Tunnel {
                 };
             }
         } catch (Exception | LinkageError e) {
-            result = "Не удалось запустить WireGuard";
+            result = "Не удалось запустить WireGuard · " + e.getClass().getSimpleName();
         } finally {
             if (backend != null) {
                 try { backend.setState(this, State.DOWN, null); } catch (Exception ignored) {}
@@ -114,6 +121,7 @@ public final class SessionService extends Service implements Tunnel {
                 MainActivity.stopCore();
                 if (!task.isDone()) SystemClock.sleep(100);
             } while (!task.isDone());
+            Diagnostics.mark(this, "");
             status = result;
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
