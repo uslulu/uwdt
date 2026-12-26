@@ -54,13 +54,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: android-actions/setup-android@v3
       - uses: actions/download-artifact@v4
         with:
           name: android
       - name: Install and launch on Android 15
         run: |
           set -e
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
           sudo chmod 666 /dev/kvm
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager "$image" "emulator" >/dev/null
@@ -79,4 +80,4 @@ jobs:
           adb shell uiautomator dump /sdcard/ui.xml
           adb shell cat /sdcard/ui.xml | grep -q 'Подключить'
       - if: failure()
-        run: tail -60 emulator.log
+        run: test ! -f emulator.log || tail -60 emulator.log
