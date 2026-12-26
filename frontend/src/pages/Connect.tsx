@@ -573,11 +573,6 @@ export default function Connect() {
       return;
     }
     const hashes = (cur.hashes ?? []).filter(h => h.trim());
-    if (hashes.length === 0) {
-      toastStore.show('Добавьте ссылку на звонок в профиле сервера');
-      connectingRef.current = false;
-      return;
-    }
     tunnelStore.set('connecting');
     logStore.clear();
     try {

@@ -33,7 +33,7 @@ export default function AddServer({ onClose, onAdd, onAddSubscription }: Props) 
   const [hashOpen, setHashOpen] = useState(false);
 
   const filledHashes = hashes.filter(h => h.trim()).length;
-  const powerMax = Math.max(9, filledHashes * 27);
+  const powerMax = Math.max(1, filledHashes) * 27;
   const [power, setPower] = useState(9);
 
   const applyLink = (raw: string) => {
@@ -62,7 +62,7 @@ export default function AddServer({ onClose, onAdd, onAddSubscription }: Props) 
   const handleHashSave = (h: [string, string, string, string]) => {
     setHashes(h);
     const filled = h.filter(x => x.trim()).length;
-    const newMax = Math.max(9, filled * 27);
+    const newMax = Math.max(1, filled) * 27;
     setPower(p => Math.min(p, newMax) || Math.max(9, filled * 9));
   };
 
@@ -190,14 +190,13 @@ export default function AddServer({ onClose, onAdd, onAddSubscription }: Props) 
           <div className="sf-slider-wrap">
             <div className="sf-slider-label">
               <span>Мощность (всего потоков)</span>
-              <span>{filledHashes === 0 ? 'нет хешей' : power}</span>
+              <span>{power}</span>
             </div>
             <input
               type="range" min={9} max={powerMax} step={9}
               value={Math.min(power, powerMax)}
               className="sf-slider"
-              disabled={filledHashes === 0}
-              style={{ '--v': filledHashes > 0 ? Math.round((Math.min(power, powerMax) - 9) / Math.max(powerMax - 9, 1) * 100) : 0 } as React.CSSProperties}
+              style={{ '--v': Math.round((Math.min(power, powerMax) - 9) / Math.max(powerMax - 9, 1) * 100) } as React.CSSProperties}
               onChange={e => setPower(+e.target.value)}
               aria-label="Мощность — всего потоков, шаг 9"
             />
@@ -205,7 +204,7 @@ export default function AddServer({ onClose, onAdd, onAddSubscription }: Props) 
 
           <button type="button" className="sf-hash-btn" onClick={() => setHashOpen(true)}>
             <IconHash stroke={2} size={16} />
-            Ссылки на звонки ({filledHashes}/4)
+            {filledHashes ? `Ссылки на звонки (${filledHashes}/4)` : 'Ссылка на звонок · автоматически'}
           </button>
 
           <button type="submit" className="ui-btn ui-btn--primary ui-btn--block" disabled={!name.trim() || !ip.trim() || saving}>

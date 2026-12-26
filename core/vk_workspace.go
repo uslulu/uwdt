@@ -245,3 +245,19 @@ func CreateWorkspaceCall(ctx context.Context) (string, error) {
 	}
 	return workspaceLinkPrefix + code, nil
 }
+
+// Generated links belong only to this connection's worker groups.
+func (tp *TurnParams) ensureCallLink(ctx context.Context, create func(context.Context) (string, error)) error {
+	if len(tp.Hashes) != 0 {
+		return nil
+	}
+	link, err := create(ctx)
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	tp.Hashes = []string{link}
+	return nil
+}

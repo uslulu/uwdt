@@ -63,7 +63,7 @@ func (b *Bridge) Connect(params ConnectParams) error {
 	}
 
 	hashes := core.ParseHashes(strings.Join(params.Hashes, "\n"))
-	if len(hashes) == 0 {
+	if len(hashes) == 0 && strings.TrimSpace(strings.Join(params.Hashes, "")) != "" {
 		resetRunning()
 		return fmt.Errorf("нет ссылок на звонки VK или VK WorkSpace")
 	}

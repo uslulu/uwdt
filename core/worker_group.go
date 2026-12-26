@@ -110,12 +110,8 @@ func WorkerGroup(
 		}
 	}
 
-	hash := tp.Hashes[hashIndex%len(tp.Hashes)]
-	shortHash := hash
-	if len(shortHash) > 8 {
-		shortHash = shortHash[:8]
-	}
-	log.Printf("[ГРУППА #%d] Запрос кредов (хеш: %s...)", groupID, shortHash)
+	slot := &tp.calls[hashIndex%len(tp.calls)]
+	log.Printf("[ГРУППА #%d] Запрос данных TURN", groupID)
 
 	credStreamID := groupID * 100
 
@@ -126,7 +122,7 @@ func WorkerGroup(
 	var credGen uint64
 
 	fetchCreds := func() error {
-		u, p, urls, err := GetCreds(ctx, hash, credStreamID)
+		u, p, urls, err := slot.credentials(ctx, credStreamID, GetCreds, CreateWorkspaceCall)
 		if err != nil {
 			return err
 		}
@@ -511,6 +507,7 @@ type TurnParams struct {
 	Host         string
 	Port         string
 	Hashes       []string
+	calls        []callSlot
 	WrapKey      []byte
 	ObfsMode     string
 	TCPTransport bool

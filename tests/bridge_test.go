@@ -29,36 +29,16 @@ func stopBridge(t *testing.T, b *backend.Bridge) {
 // Connect — ошибки
 // ═══════════════════════════════════════════════════
 
-func TestConnect_NoHashes(t *testing.T) {
+func TestConnect_InvalidLink(t *testing.T) {
 	b := newTestBridge(t)
 	defer stopBridge(t, b)
-
 	err := b.Connect(backend.ConnectParams{
-		PeerAddr: "1.2.3.4:5555",
+		PeerAddr: "127.0.0.1:5555",
 		Password: "secret",
-		Hashes:   nil,
+		Hashes:   []string{"https://calls.myteam.mail.ru/join/invalid/code"},
 	})
-
-	if err == nil {
-		t.Error("expected error for empty hashes")
-	}
-	if err != nil && err.Error() != "нет ссылок на звонки VK или VK WorkSpace" {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
-func TestConnect_EmptyHashes(t *testing.T) {
-	b := newTestBridge(t)
-	defer stopBridge(t, b)
-
-	err := b.Connect(backend.ConnectParams{
-		PeerAddr: "1.2.3.4:5555",
-		Password: "secret",
-		Hashes:   []string{},
-	})
-
-	if err == nil {
-		t.Error("expected error for empty hashes slice")
+	if err == nil || err.Error() != "нет ссылок на звонки VK или VK WorkSpace" {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

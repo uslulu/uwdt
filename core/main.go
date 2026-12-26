@@ -202,10 +202,6 @@ func (c *Core) start() error {
 		cancel()
 		return fmt.Errorf("PeerAddr is required")
 	}
-	if len(c.cfg.Hashes) == 0 {
-		cancel()
-		return fmt.Errorf("Hashes are required")
-	}
 	if c.cfg.Password == "" {
 		cancel()
 		return fmt.Errorf("Password is required")
@@ -333,6 +329,21 @@ func (c *Core) start() error {
 		defer log.SetOutput(os.Stderr) // восстанавливаем лог в stderr
 		defer disp.Shutdown()
 		defer cancel()
+
+		if len(tp.Hashes) == 0 {
+			c.emit(Event{Type: EventLog, Level: "INFO", Message: "Создаём ссылку VK WorkSpace…"})
+		}
+		if err := tp.ensureCallLink(ctx, CreateWorkspaceCall); err != nil {
+			if ctx.Err() == nil {
+				c.emit(Event{Type: EventError, Message: "Не удалось создать ссылку VK WorkSpace: " + err.Error()})
+			}
+			return
+		}
+
+		tp.calls = make([]callSlot, len(tp.Hashes))
+		for i, link := range tp.Hashes {
+			tp.calls[i].link = link
+		}
 
 		var wg sync.WaitGroup
 		workerIDCounter := 1

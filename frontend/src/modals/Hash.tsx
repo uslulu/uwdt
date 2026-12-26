@@ -76,6 +76,7 @@ export default function Hash({ hashes, onClose, onSave }: Props) {
         </div>
         <div className="sf-form">
           {error && <p role="alert" className="sf-error">{error}</p>}
+          <p>Оставьте все поля пустыми, чтобы UWDT создавал новую ссылку VK WorkSpace при каждом подключении.</p>
           {values.map((v, i) => (
             <input key={['hash-a', 'hash-b', 'hash-c', 'hash-d'][i]} className="ui-input" placeholder={`Ссылка или хеш ${i + 1}`} disabled={creating} value={v} onChange={e => set(i, e.target.value)} />
           ))}

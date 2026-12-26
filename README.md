@@ -50,14 +50,14 @@
 
 ## Запуск на Linux
 
-Готовых сборок под Linux нет — соберите из исходников (см. ниже). Для запуска нужны `wireguard-tools`:
+Скачайте `UWDT-linux-amd64.tar.gz` из [релизов](../../releases) и распакуйте архив. Для запуска нужны WebKitGTK 4.1 и `wireguard-tools`:
 
 ```bash
 # Ubuntu/Debian
-sudo apt install wireguard-tools
+sudo apt install wireguard-tools libwebkit2gtk-4.1-0
 
 # Arch
-sudo pacman -S wireguard-tools
+sudo pacman -S wireguard-tools webkit2gtk-4.1
 ```
 
 Приложению нужны права root для управления сетевым интерфейсом. Установите sudoers-правило:
@@ -79,7 +79,7 @@ your_user ALL=(ALL) NOPASSWD: /usr/bin/ip, /usr/bin/wg
 ## Быстрый старт
 
 1. **Добавьте сервер** — кнопка `+` → вставьте `wdtt://`-ссылку или введите вручную
-2. **Ссылки на звонки** — в профиле сервера вставьте ссылку VK WorkSpace вида `https://calls.myteam.mail.ru/join/<код>` или нажмите «Создать ссылку VK WorkSpace» и сохраните профиль. Для обычных звонков VK используйте ссылку `vk.com/call/join/<hash>` и войдите в VK через настройки UWDT на macOS или Windows.
+2. **Ссылки на звонки** — оставьте поля пустыми, чтобы UWDT при каждом подключении создавал одну ссылку VK WorkSpace без сохранения в профиле. После трёх ошибок получения данных TURN подряд UWDT заменяет проблемную ссылку на новую ссылку VK WorkSpace в текущем сеансе. Все группы, использующие эту ссылку, получат новую при следующем запросе. Повторная замена возможна через минуту. Для постоянной ссылки вставьте ссылку VK WorkSpace вида `https://calls.myteam.mail.ru/join/<код>` или нажмите «Создать ссылку VK WorkSpace» и сохраните профиль. Для обычных звонков VK используйте ссылку `vk.com/call/join/<hash>` и войдите в VK через настройки UWDT на macOS или Windows.
 3. **Подключение** — кнопка питания
 
 ---
