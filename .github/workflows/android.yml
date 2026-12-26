@@ -29,7 +29,7 @@ jobs:
             out="../android/src/main/jniLibs/$1"
             mkdir -p "$out"
             CGO_ENABLED=1 GOOS=android GOARCH="$2" CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$3-linux-android26-clang" \
-              go build -trimpath -ldflags="-s -w" -buildmode=c-shared -o "$out/libuwdt.so" ./androidbridge
+              go build -trimpath -ldflags="-s -w -checklinkname=0" -buildmode=c-shared -o "$out/libuwdt.so" ./androidbridge
             rm "$out/libuwdt.h"
           }
           build_abi arm64-v8a arm64 aarch64
