@@ -36,7 +36,7 @@ jobs:
           build_abi x86_64 amd64 x86_64
       - name: Package
         run: |
-          cp assets/icons/icon.png android/src/main/res/drawable/
+          install -D -m 644 assets/icons/icon.png android/src/main/res/drawable/icon.png
           cd android
           gradle assembleRelease
           tools="$ANDROID_HOME/build-tools/35.0.0"
