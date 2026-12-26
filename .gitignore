@@ -44,3 +44,8 @@ build/backup.noindex/
 build/uwdt.iconset/
 .claude/
 build/windows/winres/
+
+/android/.gradle/
+/android/build/
+/android/local.properties
+/android/src/main/jniLibs/

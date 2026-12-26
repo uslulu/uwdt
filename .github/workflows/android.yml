@@ -1,0 +1,51 @@
+name: Android
+on:
+  push:
+    branches: ['android/**']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build native libraries
+        run: |
+          cd core
+          go test ./...
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          build_abi() {
+            out="../android/src/main/jniLibs/$1"
+            mkdir -p "$out"
+            CGO_ENABLED=1 GOOS=android GOARCH="$2" CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$3-linux-android26-clang" \
+              go build -trimpath -ldflags="-s -w" -buildmode=c-shared -o "$out/libuwdt.so" ./androidbridge
+            rm "$out/libuwdt.h"
+          }
+          build_abi arm64-v8a arm64 aarch64
+          build_abi x86_64 amd64 x86_64
+      - name: Package
+        run: |
+          cp assets/icons/icon.png android/src/main/res/drawable/
+          cd android
+          gradle assembleRelease
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -P 16 -c 4 build/outputs/apk/release/*unsigned.apk
+          cp build/outputs/apk/release/*unsigned.apk ../unsigned.apk
+          cp "$tools/lib/apksigner.jar" ..
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            unsigned.apk
+            apksigner.jar
