@@ -1,89 +1,72 @@
-<p align="center">
-  <img src="assets/icons/icon.png" width="96" />
-</p>
-
+<p align="center"><img src="assets/icons/icon.png" width="92" alt="Логотип UWDT"></p>
 <h1 align="center">UWDT</h1>
+<p align="center">VPN-клиент для Windows, macOS, Linux и Android</p>
+<p align="center"><a href="https://github.com/uslulu/uwdt/releases/tag/v1.11.0">Релиз 1.11.0</a> · <a href="#подключение">Подключение</a> · <a href="#если-не-получается">Помощь</a> · <a href="LICENSE">GPL-3.0</a></p>
 
-<p align="center">
-  Десктопный VPN-клиент для macOS и Windows: трафик идёт через TURN-серверы VK<br>
-  и выглядит как зашифрованный медиатрафик звонка.<br>
-  <sub>Сборка на основе <a href="https://github.com/luminescq/PWDTT">PWDTT</a> (luminescq), GPL-3.0</sub>
-</p>
+UWDT соединяет устройство с вашим сервером WDTT через VK TURN. Для первого подключения нужна **ссылка сервера** от администратора. Она начинается с `wdtt://` или `qwdtt://config?` и содержит пароль. Храните её так же, как пароль.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go">
-  <img src="https://img.shields.io/badge/Wails-v2-red?style=for-the-badge&logo=wails&logoColor=white" alt="Wails">
-  <img src="https://img.shields.io/badge/Windows-amd64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/macOS-arm64-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
-</p>
+Если в профиле нет ссылок на звонки, UWDT сам создаст ссылку VK WorkSpace при подключении. Входить в VK для этого не нужно.
 
-## Чем UWDT отличается от PWDTT
+## Скачать UWDT
 
-- **Исключения из туннеля.** В настройках — список подсетей, адресов и доменов, которые идут напрямую, мимо туннеля. Изменения применяются сразу, без переподключения.
-- **«Россия напрямую».** Одним переключателем все российские IP-сети (по реестру RIPE, ~8,6 тыс. сетей) идут мимо туннеля. Список вшит и обновляется раз в неделю.
-- **Совместимость с корпоративным VPN.** Маршрут Cisco к его серверу и маршруты, которые другой VPN ведёт через свой интерфейс, не перехватываются; DNS, обслуживаемый другим VPN, не уводится мимо него.
-- **Ручная капча.** Если ВК просит проверку, открывается окно со страницей капчи; после решения подключение продолжается.
-- **Пинг серверов** в списке, **скорость туннеля** (скачивание, отдача, каналы) на главном экране.
-- **Новый интерфейс:** минималистичный, «пузырь» вместо кнопки, светлая и тёмная тема.
+| Система | Установка |
+| --- | --- |
+| Windows 10 и 11, x64 | [Установщик EXE](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-setup-windows-amd64.exe) или [архив ZIP](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-windows-amd64.zip). Для управления туннелем нужны права администратора. |
+| Android 8 и новее, arm64-v8a или x86_64 | [Установить APK · Beta 1](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-1.11.0-beta1-android.apk). Откройте скачанный файл на телефоне. |
+| macOS 13 и новее | [Apple Silicon](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-macos-arm64.zip) или [Intel](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-macos-amd64.zip). Распакуйте архив и перенесите UWDT в «Программы». |
+| Linux, x64 | [Скачать архив](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-linux-amd64.tar.gz). Перед запуском установите [зависимости](#запуск-на-linux). |
 
-## Установка
+## Подключение
 
-- **macOS (Apple Silicon):** скачайте `UWDT-macos-arm64.zip` из [релизов](../../releases), распакуйте и перенесите `UWDT.app` в «Программы». Сборка подписана локально — при первом запуске откройте через правый клик → «Открыть».
-- **Windows 10/11 (x64):** скачайте `UWDT-windows-amd64.zip`, распакуйте и запустите `UWDT.exe` (попросит права администратора — без них туннель не поднять).
+Если вам прислали веб-страницу с одной строкой `qwdtt://…`, откройте её и скопируйте **всю строку на странице**. Адрес из строки браузера для такого профиля не подходит.
 
-Обновления приходят сами: приложение проверяет релизы этого репозитория и ставит новую версию по кнопке «Обновить», сверив контрольную сумму файла.
+### На компьютере
 
-Сервер — тот же `wdtt-server`, что и для PWDTT.
+1. Нажмите **+** в правом верхнем углу. Вставьте ссылку в поле **«Ссылка на сервер или подписку»**.
+2. Проверьте название и адрес. Оставьте ссылки на звонки пустыми для автоматического режима. Нажмите **«Добавить сервер»**.
+3. Выберите профиль внизу окна и нажмите круглую кнопку питания. Откройте сайт в браузере, чтобы проверить соединение.
 
----
+| Добавление сервера | Выбор профиля | Активное соединение |
+| :---: | :---: | :---: |
+| ![Импорт ссылки сервера](docs/screenshots/add.png) | ![Профиль Demo и кнопка подключения](docs/screenshots/profile.png) | ![Статус и скорость передачи данных](docs/screenshots/connected.png) |
+
+Снимки настольного интерфейса сделаны в демонстрационном режиме. Профиль Demo и показатели скорости приведены для примера.
+
+### На Android
+
+1. Откройте UWDT и вставьте ссылку в поле **«Ссылка сервера»**. Символы скрыты, поскольку в ссылке есть пароль.
+2. Нажмите **«Подключить»**. Подтвердите создание VPN в системном окне Android.
+3. Проверьте интернет в браузере. Для завершения сеанса нажмите **«Отключить»**.
+
+В Beta 1 профиль не сохраняется на диске. Сохраните исходное сообщение со ссылкой на случай повторного ввода. Подписки по HTTPS, VLESS, вход в VK и исключения из туннеля доступны только в отдельных настольных сборках. [Возможности и ограничения Android](https://github.com/uslulu/uwdt/tree/25b5421b24b925530d0795cacdf9e6c1bc75b751/android).
+
+## Если не получается
+
+- **Поля сервера не заполнились.** Проверьте, что скопировали строку целиком, включая параметры после `?`. Не добавляйте кавычки.
+- **Значок VPN появился, но сайты не открываются.** Проверьте доступность интернета без VPN и уточните у администратора, актуален ли профиль. На Android значок подтверждает создание интерфейса VPN.
+- **Нужно сообщить об ошибке.** Укажите версию UWDT, систему и шаги для воспроизведения в [Issues](https://github.com/uslulu/uwdt/issues/new). На компьютере откройте «Настройки» → «Отчёт». Перед публикацией удалите пароли, ссылки доступа, имя устройства и личные данные.
 
 ## Как это работает
 
-Приложение поднимает локальный WireGuard-интерфейс и передаёт его трафик через TURN/DTLS серверы VK, оборачивая пакеты в RTP с шифрованием ChaCha20-Poly1305. С точки зрения провайдера — это обычный зашифрованный VK-звонок.
+В режиме WDTT приложение передаёт трафик WireGuard через VK TURN на ваш VPS с `wdtt-server`. В интернет трафик выходит с VPS. На компьютере можно настроить исключения для адресов и доменов, включить «Россия напрямую» и импортировать профили VLESS через Xray.
 
-```
-Приложение → WireGuard → ChaCha20/RTP → VK TURN/DTLS → wdtt-server (VPS) → интернет
-```
-
----
+После трёх последовательных ошибок получения данных TURN UWDT пробует новую ссылку VK WorkSpace в текущем сеансе. Сохранённые в профиле ссылки не меняются. [Подробности релиза](https://github.com/uslulu/uwdt/releases/tag/v1.11.0).
 
 ## Запуск на Linux
 
-Готовых сборок под Linux нет — соберите из исходников (см. ниже). Для запуска нужны `wireguard-tools`:
+Скачайте `UWDT-linux-amd64.tar.gz` из [релизов](https://github.com/uslulu/uwdt/releases) и распакуйте архив. Для запуска нужны WebKitGTK 4.1 и `wireguard-tools`:
 
 ```bash
 # Ubuntu/Debian
-sudo apt install wireguard-tools
+sudo apt install wireguard-tools libwebkit2gtk-4.1-0
 
 # Arch
-sudo pacman -S wireguard-tools
+sudo pacman -S wireguard-tools webkit2gtk-4.1
 ```
 
-Приложению нужны права root для управления сетевым интерфейсом. Установите sudoers-правило:
+Для настройки прав на управление интерфейсом изучите [скрипт настройки sudoers](assets/install-sudoers.sh) и согласуйте разрешения с администратором системы.
 
-```bash
-# Одной командой (скачает и запустит):
-sudo bash <(curl -s https://raw.githubusercontent.com/uslulu/uwdt/main/assets/install-sudoers.sh)
-```
-
-Или вручную через `visudo` — добавьте в `/etc/sudoers`:
-```
-your_user ALL=(ALL) NOPASSWD: /usr/bin/ip, /usr/bin/wg
-```
-
-Скрипт автоматически определит текущего пользователя и создаст файл `/etc/sudoers.d/pwdtt`.
-
----
-
-## Быстрый старт
-
-1. **Добавьте сервер** — кнопка `+` → вставьте `wdtt://`-ссылку или введите вручную
-2. **VK-хеши** — Настройки → вставьте хеши из `vk.com/call/join/<hash>`
-3. **Подключение** — кнопка питания
-
----
-
-## Ссылки
+## Формат ссылки WDTT
 
 ```
 wdtt://<IP>:<DTLS_PORT>:<WG_PORT>:<PROXY_PORT>:<PASSWORD>[:<HASH1>,<HASH2>,...][#название]
@@ -95,23 +78,25 @@ wdtt://<IP>:<DTLS_PORT>:<WG_PORT>:<PROXY_PORT>:<PASSWORD>[:<HASH1>,<HASH2>,...][
 
 Пример:
 ```
-wdtt://1.2.3.4:56000:56001:0:mypassword:AbCdEfGh,XyZ12345#Мой сервер
+wdtt://192.0.2.1:56000:56001:0:mypassword:AbCdEfGh,XyZ12345#Мой сервер
 ```
 
 Вставить ссылку можно через кнопку `+` или просто **Ctrl+V** в любом месте окна.
 
-> Также принимаются ссылки qwdtt.
+
 
 ---
 
 ## Сборка из исходников
+
+Для настольной версии 1.11.0 используйте тег [v1.11.0](https://github.com/uslulu/uwdt/tree/v1.11.0). Для Android Beta 1 см. [отдельную инструкцию](https://github.com/uslulu/uwdt/tree/25b5421b24b925530d0795cacdf9e6c1bc75b751/android#сборка).
 
 **Зависимости:** Go 1.26+, Node.js 22+, [Wails v2](https://wails.io) (v2.14.0)
 
 ```bash
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.14.0
 
-git clone https://github.com/uslulu/uwdt
+git clone --branch v1.11.0 https://github.com/uslulu/uwdt
 cd uwdt
 ```
 
@@ -127,10 +112,10 @@ wails build -platform darwin/arm64
 cd frontend && npm ci && npm run build && cd ..
 go install github.com/tc-hib/go-winres@latest
 go-winres make --in scripts/windows-resources.json --out rsrc --arch amd64 \
-  --product-version 1.9.1.0 --file-version 1.9.1.0
+  --product-version 1.11.0.0 --file-version 1.11.0.0
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o build/bin.noindex/UWDT.exe .
 # → build/bin.noindex/UWDT.exe
-# Установщик: LC_ALL=en_US.UTF-8 makensis -INPUTCHARSET UTF8 -DVERSION=1.9.1 build/windows/installer/uwdt.nsi
+# Установщик: LC_ALL=en_US.UTF-8 makensis -INPUTCHARSET UTF8 -DVERSION=1.11.0 build/windows/installer/uwdt.nsi
 ```
 
 ```bash
@@ -139,23 +124,6 @@ sudo apt install libayatana-appindicator3-dev pkg-config gcc libwebkit2gtk-4.1-d
 wails build -platform linux/amd64 -tags webkit2_41 -o uwdt-linux-amd64
 # → build/bin/uwdt-linux-amd64
 ```
-
-> Релизы собираются автоматически: пуш тега `v*` запускает GitHub Actions,
-> который собирает все платформы и публикует релиз (см. `.github/workflows/release.yml`).
-
----
-
-## Отчёт об ошибках
-
-Если приложение работает некорректно, вы можете собрать отчёт прямо из интерфейса:
-
-1. Откройте **Настройки** (шестерёнка вверху)
-2. Нажмите **Отчёт** — информация о системе и логах сессии скопируется в буфер обмена
-3. Создайте [Issue](https://github.com/uslulu/uwdt/issues/new) и вставьте отчёт
-
-Отчёт содержит: версию ОС, версию Go, версию приложения, имя хоста и.filtered логи текущей сессии.
-
----
 
 > [!IMPORTANT]
 > UWDT является техническим инструментом для защищённого туннелирования собственного трафика через ваш сервер. Автор не призывает использовать UWDT для противоправных целей или нарушения правил сторонних сервисов. UWDT создан на основе PWDTT (luminescq) и распространяется по лицензии GPL-3.0.
