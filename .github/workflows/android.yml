@@ -49,3 +49,33 @@ jobs:
           path: |
             unsigned.apk
             apksigner.jar
+  smoke:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+      - name: Install and launch on Android 15
+        run: |
+          set -e
+          sudo chmod 666 /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "$image" "emulator" >/dev/null
+          echo no | avdmanager create avd -n test -k "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >emulator.log 2>&1 &
+          keytool -genkeypair -keystore smoke.p12 -alias smoke -storepass testonly -keyalg RSA -dname CN=Smoke
+          java -jar apksigner.jar sign --ks smoke.p12 --ks-pass pass:testonly --out smoke.apk unsigned.apk
+          timeout 300 adb wait-for-device
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install smoke.apk
+          adb shell am start -W -n ru.uslulu.uwdt/.MainActivity
+          sleep 5
+          adb logcat -d -b crash
+          adb shell dumpsys activity activities | grep -Ei 'ResumedActivity.*ru.uslulu.uwdt'
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb shell cat /sdcard/ui.xml | grep -q 'Подключить'
+      - if: failure()
+        run: tail -60 emulator.log

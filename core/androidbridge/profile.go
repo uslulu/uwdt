@@ -52,3 +52,5 @@ func profile(raw, id string) (core.Config, error) {
 	}
 	return c, nil
 }
+
+func main() {}

@@ -11,8 +11,6 @@ import (
 	core "wg-turn-client"
 )
 
-func main() {}
-
 var session struct {
 	sync.Mutex
 	client *core.Core
