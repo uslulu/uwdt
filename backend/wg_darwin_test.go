@@ -223,3 +223,24 @@ func TestRouteWatchUsesOneSnapshotForForeignHosts(t *testing.T) {
 		}
 	}
 }
+
+type routerDNSRoutes struct {
+	mockRoutes
+	adds int
+}
+
+func (r *routerDNSRoutes) Add(string, net.IP) error {
+	r.adds++
+	return syscall.EADDRNOTAVAIL
+}
+
+func TestRouterDNSIsGateway(t *testing.T) {
+	rt := &routerDNSRoutes{}
+	g := helperGuard{rt: rt, gw: "192.168.0.1", iface: "en0", ours: map[string]rtEntry{}, snapshot: map[string]rtEntry{}}
+	if err := g.apply("add", "192.168.0.1/32"); err != nil || len(g.ours) != 0 || rt.adds != 0 {
+		t.Fatalf("router must remain on-link: %v", err)
+	}
+	if err := g.apply("add", "192.168.0.2/32"); !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Fatal("ignored unrelated route error")
+	}
+}

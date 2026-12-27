@@ -1135,6 +1135,11 @@ func (g *helperGuard) applyLocked(op, cidr string) error {
 	if gw == nil {
 		return fmt.Errorf("нет физического шлюза")
 	}
+	// A router advertised as DNS is already on-link. Darwin can reject
+	// a host route to the next hop via that same hop with EADDRNOTAVAIL.
+	if c == g.gw+"/32" {
+		return nil
+	}
 	if e, ok := g.snapshot[c]; ok {
 		if e.gw == g.gw && e.iface == g.iface {
 			return nil
@@ -1224,6 +1229,9 @@ func (g *helperGuard) check(gw, iface string) {
 	}
 	g.gw, g.iface, g.snapshot = gw, iface, rows
 	for c, old := range g.ours {
+		if c == gw+"/32" {
+			continue
+		}
 		current, exists := rows[c]
 		if exists && current != old {
 			delete(g.ours, c)
@@ -1243,6 +1251,10 @@ func (g *helperGuard) check(gw, iface string) {
 	}
 	g.learnForeign(rows)
 	for prefix, missed := range g.foreign {
+		if prefix == gw+"/32" {
+			g.foreign[prefix] = 0
+			continue
+		}
 		if _, exists := rows[prefix]; exists {
 			g.foreign[prefix] = 0
 			continue
