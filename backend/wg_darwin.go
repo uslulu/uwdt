@@ -16,7 +16,6 @@ package backend
 // приложение закрывает fd — явно их снимать не нужно.
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -30,7 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -56,7 +55,7 @@ type wgHelperMsg struct {
 // APP SIDE
 // ═══════════════════════════════════════════════════
 
-func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) error {
+func (w *WG) applyDarwin(ctx context.Context, confText string, turnIPs []string, logf wgLogFunc) error {
 	if err := w.teardownDarwin(); err != nil {
 		return err
 	}
@@ -65,9 +64,16 @@ func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) erro
 	if addr == "" {
 		return fmt.Errorf("Address not found in wg config")
 	}
+	if ip, err := netip.ParseAddr(addr); err == nil && ip.Is4() {
+		addr += "/32"
+	}
 	mtu := 1300
 	if mtuStr != "" {
-		fmt.Sscanf(mtuStr, "%d", &mtu)
+		value, err := strconv.Atoi(mtuStr)
+		if err != nil {
+			return fmt.Errorf("некорректный MTU")
+		}
+		mtu = value
 	}
 
 	// Туннельные маршруты: полный дефолт заменяем на split-default,
@@ -81,35 +87,32 @@ func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) erro
 		}
 	}
 
-	h, err := startTunHelperDarwin(addr, mtu, turnIPs, tunnels, logf)
+	h, err := startTunHelperDarwin(ctx, addr, mtu, turnIPs, tunnels, logf)
 	if err != nil {
 		return err
 	}
-	tunFile, utunName, hconn := h.file, h.name, h.conn
+	tunFile, utunName := h.file, h.name
 
 	tunDev, err := tun.CreateTUNFromFile(tunFile, 0) // mtu уже выставлен helper'ом
 	if err != nil {
 		tunFile.Close()
-		hconn.Close()
-		return fmt.Errorf("wrap TUN: %w", err)
+		return abortSetup(h.conn, fmt.Errorf("wrap TUN: %w", err))
 	}
 
 	logger := &device.Logger{
 		Verbosef: func(format string, args ...interface{}) {},
-		Errorf:   func(format string, args ...interface{}) { logf(fmt.Sprintf(format, args...)) },
+		Errorf:   func(string, ...interface{}) { logf("Ошибка WireGuard") },
 	}
 	dev := device.NewDevice(tunDev, conn.NewDefaultBind(), logger)
 
 	logf("Применение WireGuard конфига (uapi)")
 	if err := dev.IpcSetOperation(strings.NewReader(uapiConf(wgConf))); err != nil {
 		dev.Close()
-		hconn.Close()
-		return fmt.Errorf("IpcSet: %w", err)
+		return abortSetup(h.conn, fmt.Errorf("IpcSet: %w", err))
 	}
 	if err := dev.Up(); err != nil {
 		dev.Close()
-		hconn.Close()
-		return fmt.Errorf("device up: %w", err)
+		return abortSetup(h.conn, fmt.Errorf("device up: %w", err))
 	}
 
 	// Меняем системный DNS только для полного туннеля: при split tunnel
@@ -122,8 +125,7 @@ func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) erro
 	if fullLow && fullHigh {
 		if err := configureTunnelDNSDarwin(h, logf); err != nil {
 			dev.Close()
-			hconn.Close()
-			return err
+			return abortSetup(h.conn, err)
 		}
 	}
 
@@ -145,13 +147,13 @@ func (w *WG) applyDarwin(confText string, turnIPs []string, logf wgLogFunc) erro
 // но интерфейсу macOS нужен IPv4, чтобы на него можно было повесить маршруты
 const xrayTunAddr = "10.255.255.1/32"
 
-func (w *WG) applyXrayDarwin(link string, serverIPs []string, logf wgLogFunc) error {
+func (w *WG) applyXrayDarwin(ctx context.Context, link string, serverIPs []string, logf wgLogFunc) error {
 	if err := w.teardownDarwin(); err != nil {
 		return err
 	}
 
 	tunnels := []string{"0.0.0.0/1", "128.0.0.0/1"}
-	h, err := startTunHelperDarwin(xrayTunAddr, xrayMTU, serverIPs, tunnels, logf)
+	h, err := startTunHelperDarwin(ctx, xrayTunAddr, xrayMTU, serverIPs, tunnels, logf)
 	if err != nil {
 		return err
 	}
@@ -160,15 +162,13 @@ func (w *WG) applyXrayDarwin(link string, serverIPs []string, logf wgLogFunc) er
 	x, err := startXray(link, h.file.Fd(), xrayTunName(), xrayMTU, logf)
 	if err != nil {
 		h.file.Close()
-		h.conn.Close()
-		return err
+		return abortSetup(h.conn, err)
 	}
 
 	if err := configureTunnelDNSDarwin(h, logf); err != nil {
 		x.Close()
 		h.file.Close()
-		h.conn.Close()
-		return err
+		return abortSetup(h.conn, err)
 	}
 
 	w.stateMu.Lock()
@@ -180,6 +180,15 @@ func (w *WG) applyXrayDarwin(link string, serverIPs []string, logf wgLogFunc) er
 	logf(fmt.Sprintf("Туннель %s (Xray) поднят, маршруты: %v", h.name, tunnels))
 	go w.refreshExcludesDarwinSession(logf, session)
 	return nil
+}
+
+// Do not let a following connection race the previous helper's DNS rollback.
+func abortSetup(conn *net.UnixConn, cause error) error {
+	defer conn.Close()
+	if err := helperCall(conn, "down", nil, nil); err != nil {
+		return errors.Join(cause, &rollbackError{cause: err})
+	}
+	return cause
 }
 
 type helperRequest struct {
@@ -195,7 +204,7 @@ func helperCallWithin(conn *net.UnixConn, op string, values []string, logf wgLog
 	req := helperRequest{ID: uuid.NewString(), Op: op, Values: values}
 	conn.SetDeadline(time.Now().Add(timeout))
 	defer conn.SetDeadline(time.Time{})
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
+	if err := writeHelperFrame(conn, req); err != nil {
 		return err
 	}
 	dec := json.NewDecoder(conn)
@@ -249,7 +258,7 @@ type tunHelper struct {
 // который создаёт utun с адресом addr, ставит исключения (directIPs, VK, DNS,
 // пользовательские и «Россия») и маршруты tunnels, и получает fd интерфейса.
 // Общий для WireGuard и Xray.
-func startTunHelperDarwin(addr string, mtu int, directIPs, tunnels []string, logf wgLogFunc) (*tunHelper, error) {
+func startTunHelperDarwin(ctx context.Context, addr string, mtu int, directIPs, tunnels []string, logf wgLogFunc) (*tunHelper, error) {
 	// Exclude-маршруты — через физический gateway, мимо туннеля
 	var excludes []string
 	for _, ip := range directIPs {
@@ -257,6 +266,11 @@ func startTunHelperDarwin(addr string, mtu int, directIPs, tunnels []string, log
 	}
 	excludes = append(excludes, vkExcludeCIDRs...)
 	for _, dns := range localDNSServers() {
+		// The routing socket here is IPv4-only. An IPv6 nameserver is
+		// preserved in the service snapshot, never converted into a /32.
+		if addr, err := netip.ParseAddr(dns); err != nil || !addr.Is4() {
+			continue
+		}
 		// Адреса tunnelDNSDefault — не «прежний DNS», а наш же остаток от
 		// прошлой сессии: исключать их мимо туннеля нельзя (см. isTunnelDNS)
 		if isTunnelDNS(dns) {
@@ -284,8 +298,8 @@ func startTunHelperDarwin(addr string, mtu int, directIPs, tunnels []string, log
 	}
 	defer os.RemoveAll(sockDir)
 	sock := filepath.Join(sockDir, "h.sock")
-	exclFile := filepath.Join(sockDir, "exclude.txt")
-	if err := os.WriteFile(exclFile, []byte(strings.Join(userExcludes, "\n")), 0o644); err != nil {
+	setup := tunnelSetup{Address: addr, MTU: mtu, Excludes: excludes, Rules: userExcludes, Tunnels: tunnels, DiagnosticIPs: directIPs}
+	if err := setup.validate(); err != nil {
 		return nil, err
 	}
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
@@ -299,30 +313,46 @@ func startTunHelperDarwin(addr string, mtu int, directIPs, tunnels []string, log
 		return nil, err
 	}
 
-	shellCmd := fmt.Sprintf("%s --wg-helper -sock %s -addr %s -mtu %d -exclude %s -exclude-file %s -tunnel %s -diagnostic-ips %s >/dev/null 2>&1 &",
-		shellQuote(exe), shellQuote(sock), shellQuote(addr), mtu,
-		shellQuote(strings.Join(excludes, ",")), shellQuote(exclFile), shellQuote(strings.Join(tunnels, ",")), shellQuote(strings.Join(directIPs, ",")))
+	shellCmd := fmt.Sprintf("%s --wg-helper -sock %s -parent %d >/dev/null 2>&1 &", shellQuote(exe), shellQuote(sock), os.Getpid())
 	osa := fmt.Sprintf("do shell script %q with administrator privileges", shellCmd)
 
 	logf("Запрос прав администратора для настройки туннеля…")
-	prompt, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	prompt, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(prompt, "osascript", "-e", osa).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(prompt, "/usr/bin/osascript", "-e", osa).CombinedOutput(); err != nil {
 		ln.Close()
 		return nil, fmt.Errorf("права администратора не получены: %w — %s", err, strings.TrimSpace(string(out)))
 	}
 
 	ln.SetDeadline(time.Now().Add(30 * time.Second))
+	stopAccept := context.AfterFunc(ctx, func() { ln.Close() })
 	hconn, err := ln.AcceptUnix()
+	stopAccept()
 	ln.Close()
 	if err != nil {
 		return nil, fmt.Errorf("helper не вышел на связь: %w", err)
 	}
 
+	if err := checkPeer(hconn, 0); err != nil {
+		hconn.Close()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		hconn.Close()
+		return nil, err
+	}
+	if err := sendSetup(hconn, setup); err != nil {
+		hconn.Close()
+		return nil, err
+	}
 	tunFile, utunName, err := recvTunFD(hconn, logf)
 	if err != nil {
 		hconn.Close()
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		tunFile.Close()
+		return nil, abortSetup(hconn, err)
 	}
 	hconn.SetReadDeadline(time.Time{})
 	logf(fmt.Sprintf("Интерфейс %s получен от helper", utunName))
@@ -335,6 +365,7 @@ func (w *WG) setDarwinStateLocked(h *tunHelper, tunnels []string, logf wgLogFunc
 	w.darwinSession++
 	session := w.darwinSession
 	w.helperConn = h.conn
+	w.nextDNSCheck = time.Now().Add(10 * time.Second)
 	w.tunName = h.name
 	w.activeUserExcludes = h.userExcludes
 	w.refreshStop = make(chan struct{})
@@ -353,6 +384,10 @@ func (w *WG) helperAlive() bool {
 	if w.helperConn == nil {
 		return true
 	}
+	if time.Now().After(w.nextDNSCheck) {
+		w.nextDNSCheck = time.Now().Add(10 * time.Second)
+		go w.pollDNSStatus(w.darwinSession)
+	}
 	raw, err := w.helperConn.SyscallConn()
 	if err != nil {
 		return false
@@ -365,6 +400,21 @@ func (w *WG) helperAlive() bool {
 	})
 	return err == nil && alive
 }
+func (w *WG) pollDNSStatus(session uint64) {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+	if w.darwinSession != session || w.helperConn == nil {
+		return
+	}
+	err := helperCallWithin(w.helperConn, "health", nil, nil, 3*time.Second)
+	w.ruleMu.Lock()
+	defer w.ruleMu.Unlock()
+	w.dnsWarning = ""
+	if err != nil {
+		w.dnsWarning = "Ошибка DNS: не удалось подтвердить настройки туннеля"
+	}
+}
+
 func (w *WG) teardownDarwin() error {
 	var cleanupErr error
 	w.stateMu.Lock()
@@ -380,6 +430,9 @@ func (w *WG) teardownDarwin() error {
 	}
 	w.activeUserExcludes = nil
 	w.setRuleStatus("")
+	w.ruleMu.Lock()
+	w.dnsWarning = ""
+	w.ruleMu.Unlock()
 
 	// Останавливаем движок и закрываем fd — utun и его маршруты исчезают сами
 	if w.activeXray != nil {
@@ -474,11 +527,11 @@ func (w *WG) logRoutesDarwin() {
 
 // routeGetDarwin — что macOS выберет для адреса: назначение, маска, шлюз, интерфейс.
 func routeGetDarwin(args ...string) (dst, mask, gw, iface string) {
-	out, err := exec.Command("route", append([]string{"-n", "get"}, args...)...).Output()
+	out, err := cmdOutputDarwin("route", append([]string{"-n", "get"}, args...)...)
 	if err != nil {
 		return
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) != 2 {
 			continue
@@ -573,6 +626,9 @@ func recvTunFD(hconn *net.UnixConn, logf wgLogFunc) (*os.File, string, error) {
 		if flags&unix.MSG_CTRUNC != 0 {
 			return nil, "", fmt.Errorf("неполное сообщение с дескриптором от helper")
 		}
+		if len(acc)+n > helperFrameLimit {
+			return nil, "", fmt.Errorf("слишком длинный ответ helper")
+		}
 		acc = append(acc, buf[:n]...)
 	}
 }
@@ -591,20 +647,54 @@ func physicalGatewayDarwin() (string, string) {
 	return gw, iface
 }
 
+// These commands also run as root. Never search the calling user's PATH.
+// Bound each wait so a stalled utility cannot hold up cleanup indefinitely.
 func cmdOutputDarwin(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).CombinedOutput()
+	return runSystemCommand(nil, name, args...)
+}
+
+func (j *dnsJournal) command(name string, args ...string) (string, error) {
+	return runSystemCommand(j, name, args...)
+}
+
+// If the helper dies during a DNS write, a surviving writer must not race
+// the next helper's recovery. Only the trusted setter gets the lock fd.
+func (j *dnsJournal) protectWriter(cmd *exec.Cmd) {
+	if j != nil && len(cmd.Args) >= 2 && cmd.Path == "/usr/sbin/networksetup" && cmd.Args[1] == "-setdnsservers" {
+		cmd.ExtraFiles = []*os.File{j.lock}
+	}
+}
+
+func runSystemCommand(j *dnsJournal, name string, args ...string) (string, error) {
+	var path string
+	switch name {
+	case "ifconfig", "route":
+		path = "/sbin/" + name
+	case "ipconfig", "networksetup":
+		path = "/usr/sbin/" + name
+	case "dscacheutil", "killall":
+		path = "/usr/bin/" + name
+	default:
+		return "", fmt.Errorf("неизвестная системная команда %q", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	j.protectWriter(cmd)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%s: %w", name, ctx.Err())
+		}
 		return "", fmt.Errorf("%s %v: %w — %s", name, args, err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
 
 func runCmdDarwin(name string, args ...string) error {
-	out, err := exec.Command(name, args...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%s %v: %w — %s", name, args, err, strings.TrimSpace(string(out)))
-	}
-	return nil
+	_, err := cmdOutputDarwin(name, args...)
+	return err
 }
 
 // ═══════════════════════════════════════════════════
@@ -615,12 +705,7 @@ func runCmdDarwin(name string, args ...string) error {
 func RunWGHelperDarwin(args []string) {
 	fs := flag.NewFlagSet("wg-helper", flag.ExitOnError)
 	sockPath := fs.String("sock", "", "путь unix-сокета приложения")
-	addr := fs.String("addr", "", "адрес интерфейса (CIDR)")
-	mtu := fs.Int("mtu", 1300, "MTU")
-	excludes := fs.String("exclude", "", "exclude CIDR через запятую (мимо туннеля)")
-	tunnels := fs.String("tunnel", "", "туннельные CIDR через запятую")
-	exclFile := fs.String("exclude-file", "", "файл с исключениями пользователя (CIDR построчно)")
-	diagnosticIPs := fs.String("diagnostic-ips", "", "IP серверов для диагностики маршрутов")
+	parent := fs.Int("parent", 0, "PID приложения")
 	fs.Parse(args)
 
 	raddr, err := net.ResolveUnixAddr("unix", *sockPath)
@@ -650,26 +735,68 @@ func RunWGHelperDarwin(args []string) {
 	if os.Geteuid() != 0 {
 		fail("helper запущен не от root (uid=%d)", os.Getuid())
 	}
-	if *addr == "" {
-		fail("не задан -addr")
+	if *parent <= 0 || checkPeer(hconn, *parent) != nil {
+		return
 	}
-
-	dev, err := tun.CreateTUN("utun", *mtu)
+	reader := helperScanner(hconn)
+	hconn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	var setup tunnelSetup
+	if !reader.Scan() || json.Unmarshal(reader.Bytes(), &setup) != nil {
+		return
+	}
+	hconn.SetReadDeadline(time.Time{})
+	if err := setup.validate(); err != nil {
+		fail("%v", err)
+	}
+	journal, err := openDNSJournal(dnsStateDir, networkServiceID)
 	if err != nil {
-		fail("create utun: %v", err)
+		send(wgHelperMsg{Error: err.Error()}, -1)
+		return
 	}
+	// Send the terminal reply last, after all resources and the journal lock
+	// have been released. A fast reconnect can start as soon as the reply arrives.
+	var downID string
+	var terminalErr error
+	defer func() {
+		if terminalErr == nil && downID == "" {
+			return
+		}
+		reply := wgHelperMsg{ID: downID}
+		if terminalErr != nil {
+			reply.Error = terminalErr.Error()
+		}
+		send(reply, -1)
+	}()
+	defer journal.lock.Close()
+	if err = journal.recoverAvailable(journal.command, func() {
+		send(wgHelperMsg{Log: "Отложено восстановление DNS недоступной сетевой службы"}, -1)
+	}); err != nil {
+		terminalErr = fmt.Errorf("Ошибка восстановления DNS: %w", err)
+		return
+	}
+	dev, err := tun.CreateTUN("utun", setup.MTU)
+	if err != nil {
+		terminalErr = fmt.Errorf("create utun: %v", err)
+		return
+	}
+	defer func() { terminalErr = errors.Join(terminalErr, dev.Close()) }()
 	name, err := dev.Name()
 	if err != nil {
-		fail("utun name: %v", err)
+		terminalErr = fmt.Errorf("utun name: %v", err)
+		return
 	}
-	send(wgHelperMsg{Log: fmt.Sprintf("Создан интерфейс %s (mtu=%d)", name, *mtu)}, -1)
+	send(wgHelperMsg{Log: fmt.Sprintf("Создан интерфейс %s (mtu=%d)", name, setup.MTU)}, -1)
 
-	host := strings.SplitN(*addr, "/", 2)[0]
-	if err := runCmdDarwin("ifconfig", name, "inet", *addr, host, "alias"); err != nil {
-		fail("ifconfig: %v", err)
+	host := strings.SplitN(setup.Address, "/", 2)[0]
+	if err := runCmdDarwin("ifconfig", name, "inet", setup.Address, host, "alias"); err != nil {
+		terminalErr = fmt.Errorf("ifconfig: %v", err)
+		return
 	}
-	_ = runCmdDarwin("ifconfig", name, "up")
-	send(wgHelperMsg{Log: fmt.Sprintf("IP установлен: %s", *addr)}, -1)
+	if err := runCmdDarwin("ifconfig", name, "up"); err != nil {
+		terminalErr = fmt.Errorf("ifconfig up: %v", err)
+		return
+	}
+	send(wgHelperMsg{Log: fmt.Sprintf("IP установлен: %s", setup.Address)}, -1)
 
 	gw, iface := physicalGatewayDarwin()
 	send(wgHelperMsg{Log: fmt.Sprintf("Default gateway: %s", gw)}, -1)
@@ -677,7 +804,7 @@ func RunWGHelperDarwin(args []string) {
 	snapshotRoutes := func(stage string) {
 		_, _, defaultGW, defaultIf := routeGetDarwin("default")
 		send(wgHelperMsg{Log: fmt.Sprintf("[МАРШРУТЫ] %s: default gateway=%q interface=%q, DNS=%v", stage, defaultGW, defaultIf, localDNSServers())}, -1)
-		for _, ip := range splitCSV(*diagnosticIPs) {
+		for _, ip := range setup.DiagnosticIPs {
 			if net.ParseIP(ip) == nil {
 				continue
 			}
@@ -700,18 +827,19 @@ func RunWGHelperDarwin(args []string) {
 	// чтобы трафик к turn/VK не успел уйти в туннель
 	rt, err := openRtSock()
 	if err != nil {
-		fail("%v", err)
+		terminalErr = fmt.Errorf("%v", err)
+		return
 	}
 	defer rt.Close()
 	g := &helperGuard{tunName: name, foreign: map[string]int{}, rt: rt, gw: gw, iface: iface, ours: map[string]rtEntry{}}
 	builtin := map[string]bool{}
-	defer g.cleanup()
+	defer func() { terminalErr = errors.Join(terminalErr, g.cleanup()) }()
 	if rows, err := g.readTable(); err == nil {
 		g.learnForeign(rows)
 	}
-	for _, c := range splitCSV(*excludes) {
+	for _, c := range setup.Excludes {
 		if err := g.apply("add", c); err != nil {
-			send(wgHelperMsg{Error: fmt.Sprintf("%s: %v", c, err)}, -1)
+			terminalErr = fmt.Errorf("%s: %w", c, err)
 			return
 		}
 		builtin[c] = true
@@ -722,6 +850,11 @@ func RunWGHelperDarwin(args []string) {
 		var failures []error
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		// Refuse a conflicting batch before installing new routes or
+		// removing previous exceptions. This also covers broad CIDRs.
+		if err := g.validateDNSExclusions(values); err != nil {
+			return err
+		}
 		var err error
 		g.snapshot, err = g.readTable()
 		if err != nil {
@@ -749,20 +882,13 @@ func RunWGHelperDarwin(args []string) {
 		}
 		return errors.Join(failures...)
 	}
-	if *exclFile != "" {
-		data, err := os.ReadFile(*exclFile)
-		if err != nil {
-			send(wgHelperMsg{Error: err.Error()}, -1)
-			return
-		}
-		if err = reconcile(strings.Fields(string(data))); err != nil {
-			send(wgHelperMsg{Log: err.Error()}, -1)
-		}
+	if err = reconcile(setup.Rules); err != nil {
+		send(wgHelperMsg{Log: err.Error()}, -1)
 	}
 	active := map[string]bool{}
 	toggleTunnel := func(on bool) error {
 		var failures []error
-		for _, cidr := range splitCSV(*tunnels) {
+		for _, cidr := range setup.Tunnels {
 			if active[cidr] == on {
 				continue
 			}
@@ -779,7 +905,7 @@ func RunWGHelperDarwin(args []string) {
 		return errors.Join(failures...)
 	}
 	if err := toggleTunnel(true); err != nil {
-		send(wgHelperMsg{Error: err.Error()}, -1)
+		terminalErr = err
 		return
 	}
 
@@ -790,44 +916,87 @@ func RunWGHelperDarwin(args []string) {
 
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	go func() { defer close(done); g.watch(stop) }()
-
-	// Команды приложения: "add CIDR" / "del CIDR" — правка исключений на лету,
-	// "dns A,B" — DNS туннеля для основной сети (режим подписки),
-	// "down" или обрыв соединения (краш приложения) → уборка
-	var dns dnsOverride
-	var requestedDNS []string
-	var downID string
-	defer dns.restore()
-	reader := bufio.NewReader(hconn)
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil || strings.TrimSpace(line) == "down" {
-			break
+	paths := make(chan string, 1)
+	go func() { defer close(done); g.watch(stop, paths) }()
+	requests := make(chan helperRequest)
+	go func() {
+		defer close(requests)
+		for reader.Scan() {
+			var req helperRequest
+			if json.Unmarshal(reader.Bytes(), &req) != nil {
+				return
+			}
+			select {
+			case requests <- req:
+			case <-stop:
+				return
+			}
+			if req.Op == "down" {
+				return
+			}
 		}
+	}()
+
+	// JSON-команды rules, dns, diag, tunoff, tunon и down.
+	// down или обрыв соединения (краш приложения) → уборка
+	dns := dnsOverride{journal: journal, command: journal.command}
+	var requestedDNS []string
+	defer func() { terminalErr = errors.Join(terminalErr, dns.restore()) }()
+	var dnsIssue error
+	monitoring := false
+	for {
 		var req helperRequest
-		if json.Unmarshal([]byte(line), &req) != nil {
-			break
+		select {
+		case iface := <-paths:
+			if monitoring {
+				dnsIssue = dns.follow(iface, requestedDNS, func(ip string) bool { return routeIfaceDarwin(ip) == g.tunName }, func() error {
+					if dnsByOtherVPN(g.tunName, func(string) {}) {
+						return errors.New("DNS обслуживает другой VPN")
+					}
+					return g.setDNS(&dns, requestedDNS, routeIfaceDarwin)
+				})
+			}
+			continue
+		case next, ok := <-requests:
+			if !ok {
+				close(stop)
+				<-done
+				return
+			}
+			req = next
 		}
 		if req.Op == "down" {
 			downID = req.ID
 			break
 		}
+		var err error
 		switch req.Op {
 		case "dns":
 			requestedDNS = req.Values
-			err = dns.set(req.Values)
+			err = g.setDNS(&dns, req.Values, routeIfaceDarwin)
+			monitoring = err == nil
+			dnsIssue = err
+		case "health":
+			if dnsIssue != nil {
+				err = errors.New("не удалось подтвердить DNS туннеля, проверьте сеть и исключения")
+			}
 		case "rules":
 			err = reconcile(req.Values)
 		case "diag":
 			snapshotRoutes("проверка маршрутов")
 		case "tunoff":
+			monitoring = false
+			dnsIssue = nil
 			err = errors.Join(toggleTunnel(false), dns.restore())
 		case "tunon":
-			err = toggleTunnel(true)
-			if err == nil && len(requestedDNS) > 0 {
-				err = dns.set(requestedDNS)
-			}
+			err = resumeTunnel(toggleTunnel, func() error {
+				if len(requestedDNS) == 0 {
+					return nil
+				}
+				return g.setDNS(&dns, requestedDNS, routeIfaceDarwin)
+			}, dns.restore)
+			monitoring = err == nil && len(requestedDNS) > 0
+			dnsIssue = err
 		default:
 			err = fmt.Errorf("неизвестная команда")
 		}
@@ -840,15 +1009,7 @@ func RunWGHelperDarwin(args []string) {
 	}
 	close(stop)
 	<-done
-	cleanupErr := errors.Join(g.cleanup(), dns.restore())
-	if downID != "" {
-		reply := wgHelperMsg{ID: downID}
-		if cleanupErr != nil {
-			reply.Error = cleanupErr.Error()
-		}
-		send(reply, -1)
-	}
-	runtime.KeepAlive(dev)
+
 }
 
 // helperGuard (root) держит исключения на месте: после смены сети шлюз
@@ -860,13 +1021,73 @@ type helperGuard struct {
 		Delete(string, net.IP) error
 		Change(string, net.IP) error
 	}
-	tunName    string
-	foreign    map[string]int
-	gw, pendGW string
-	ours       map[string]rtEntry
-	table      func() (map[string]rtEntry, error)
-	snapshot   map[string]rtEntry
-	iface      string
+	tunName   string
+	foreign   map[string]int
+	gw        string
+	pending   rtEntry
+	ours      map[string]rtEntry
+	table     func() (map[string]rtEntry, error)
+	snapshot  map[string]rtEntry
+	iface     string
+	resolvers []netip.Addr
+}
+
+// Reserve resolver IPs only for sessions that request tunnel DNS. Check
+// the kernel's selected route after initial exceptions and on every resume.
+// Keep the reservation through tunoff so a rules refresh cannot undo it.
+func (g *helperGuard) setDNS(d *dnsOverride, values []string, ifaceFor func(string) string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var resolvers []netip.Addr
+	for _, value := range values {
+		addr, err := netip.ParseAddr(value)
+		if err != nil || !addr.Is4() {
+			return fmt.Errorf("ожидался IPv4-адрес DNS туннеля")
+		}
+		if ifaceFor(value) != g.tunName {
+			return fmt.Errorf("маршрут к DNS %s проходит вне %s, проверьте исключения и другие VPN", value, g.tunName)
+		}
+		resolvers = append(resolvers, addr)
+	}
+	// A missing owned route could be reinstalled by the watcher later.
+	for cidr := range g.ours {
+		prefix := netip.MustParsePrefix(cidr)
+		for _, ip := range resolvers {
+			if prefix.Contains(ip) {
+				return fmt.Errorf("исключение %s пересекается с DNS туннеля", cidr)
+			}
+		}
+	}
+	if err := d.set(values); err != nil {
+		return err
+	}
+	g.resolvers = resolvers
+	for _, addr := range resolvers {
+		delete(g.foreign, addr.String()+"/32")
+	}
+	return nil
+}
+
+func (g *helperGuard) validateDNSExclusions(values []string) error {
+	if len(g.resolvers) == 0 {
+		return nil
+	}
+	for _, cidr := range values {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err == nil && g.conflictsWithDNS(prefix) {
+			return fmt.Errorf("исключение %s пересекается с DNS туннеля", cidr)
+		}
+	}
+	return nil
+}
+
+func (g *helperGuard) conflictsWithDNS(prefix netip.Prefix) bool {
+	for _, ip := range g.resolvers {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *helperGuard) readTable() (map[string]rtEntry, error) {
@@ -893,6 +1114,9 @@ func (g *helperGuard) applyLocked(op, cidr string) error {
 			return fmt.Errorf("таблица маршрутов недоступна")
 		}
 		return g.remove(c, g.snapshot)
+	}
+	if len(g.resolvers) > 0 && g.conflictsWithDNS(netip.MustParsePrefix(c)) {
+		return fmt.Errorf("исключение пересекается с DNS туннеля")
 	}
 	gw := net.ParseIP(g.gw)
 	if gw == nil {
@@ -936,33 +1160,22 @@ func (g *helperGuard) remove(c string, rows map[string]rtEntry) error {
 	return nil
 }
 
-func (g *helperGuard) watch(stop chan struct{}) {
-	t := time.NewTicker(20 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-t.C:
-			gw, iface := physicalGatewayDarwin()
-			if gw == "" {
-				continue // default сейчас не на физическом интерфейсе (другой VPN перестраивается)
-			}
-			// Новый шлюз принимаем только со второго замера подряд: во время
-			// переподключения Cisco таблица на секунды бывает странной, и
-			// переписывать тысячи маршрутов по ней нельзя
-			g.mu.Lock()
-			if gw != g.gw && gw != g.pendGW {
-				g.pendGW = gw
-				g.mu.Unlock()
-				continue
-			}
-			g.pendGW = ""
-			g.mu.Unlock()
-
-			g.check(gw, iface)
-		}
+// Require two consecutive observations of the same physical path. Wi-Fi
+// and Ethernet can have identical gateway addresses on different links.
+func (g *helperGuard) stableGateway(gw, iface string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if gw == "" || iface == "" {
+		g.pending = rtEntry{}
+		return false
 	}
+	next := rtEntry{gw: gw, iface: iface}
+	if (gw != g.gw || iface != g.iface) && next != g.pending {
+		g.pending = next
+		return false
+	}
+	g.pending = rtEntry{}
+	return true
 }
 
 // Remember physical host routes while their owner is present. A missing
@@ -970,15 +1183,17 @@ func (g *helperGuard) watch(stop chan struct{}) {
 func (g *helperGuard) learnForeign(rows map[string]rtEntry) {
 	for prefix, e := range rows {
 		if strings.HasSuffix(prefix, "/32") && e.gw == g.gw && e.iface == g.iface {
-			if _, own := g.ours[prefix]; !own {
+			if _, own := g.ours[prefix]; !own && !g.conflictsWithDNS(netip.MustParsePrefix(prefix)) {
 				g.foreign[prefix] = 0
 			}
 		}
 	}
 }
 func snapshotInterface(rows map[string]rtEntry, ip netip.Addr) string {
+	var buf [32]byte
 	for bits := 32; bits >= 0; bits-- {
-		if e, ok := rows[netip.PrefixFrom(ip, bits).Masked().String()]; ok {
+		key := netip.PrefixFrom(ip, bits).Masked().AppendTo(buf[:0])
+		if e, ok := rows[string(key)]; ok {
 			return e.iface
 		}
 	}
@@ -1003,13 +1218,14 @@ func (g *helperGuard) check(gw, iface string) {
 		}
 		if !exists {
 			err = g.rt.Add(c, net.ParseIP(gw))
-		} else if old.gw != gw {
+		} else if old.gw != gw || old.iface != iface {
 			err = g.rt.Change(c, net.ParseIP(gw))
 		} else {
 			continue
 		}
 		if err == nil {
 			g.ours[c] = rtEntry{gw: gw, iface: iface}
+			rows[c] = g.ours[c]
 		}
 	}
 	g.learnForeign(rows)
@@ -1047,14 +1263,4 @@ func (g *helperGuard) cleanup() error {
 		}
 	}
 	return errors.Join(failures...)
-}
-
-func splitCSV(s string) []string {
-	var out []string
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }

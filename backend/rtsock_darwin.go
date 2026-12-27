@@ -34,6 +34,9 @@ func openRtSock() (*rtSock, error) {
 func (s *rtSock) Close() { syscall.Close(s.fd) }
 
 func (s *rtSock) send(typ int, dst *net.IPNet, gw net.IP) error {
+	if len(dst.Mask) != net.IPv4len || dst.IP.To4() == nil || (gw != nil && gw.To4() == nil) {
+		return fmt.Errorf("маршрут требует IPv4")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++

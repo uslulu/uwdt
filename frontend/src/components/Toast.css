@@ -2,7 +2,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 24px;
+  top: 16px;
   display: flex;
   justify-content: center;
   z-index: 9999;
@@ -18,9 +18,14 @@
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
+  overflow-wrap: anywhere;
+  max-height: 32vh;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
   max-width: min(520px, calc(100vw - 48px));
   box-shadow: var(--shadow);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 /* Тост с кнопкой: кликабелен, кнопка — акцентная «пилюля» справа */

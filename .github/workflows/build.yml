@@ -9,7 +9,7 @@ on:
     branches: [main, master]
 
 env:
-  GO_VERSION: '1.26'
+  GO_VERSION: '1.27.5'
   NODE_VERSION: '22'
   WAILS_VERSION: 'v2.14.0'
 
@@ -41,6 +41,8 @@ jobs:
 
       - name: Go race tests
         run: |
+          go vet ./backend ./tests
+          go -C core vet ./...
           go test -race ./backend/ ./tests/
           go -C core test -race ./...
 
@@ -49,7 +51,7 @@ jobs:
       # Тег production обязателен: без него Wails показывает диалог про build tags.
       - name: Compile Windows (cross)
         run: |
-          go install github.com/tc-hib/go-winres@latest
+          go install github.com/tc-hib/go-winres@v0.3.3
           "$(go env GOPATH)/bin/go-winres" make \
             --in scripts/windows-resources.json \
             --out rsrc --arch amd64 \
@@ -75,6 +77,8 @@ jobs:
 
       - name: Go race tests
         run: |
+          go vet ./backend ./tests
+          go -C core vet ./...
           go test -race ./backend/ ./tests/
           go -C core test -race ./...
 
@@ -82,4 +86,8 @@ jobs:
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
 
       - name: Build macOS
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          CGO_CFLAGS: -mmacosx-version-min=13.0
+          CGO_LDFLAGS: -mmacosx-version-min=13.0 -framework UniformTypeIdentifiers
         run: "$(go env GOPATH)/bin/wails build -platform darwin/arm64"

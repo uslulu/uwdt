@@ -18,7 +18,7 @@ export function CreateProfile(arg1:string,arg2:backend.ProfileData):Promise<void
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
-export function Disconnect():Promise<void>;
+export function Disconnect():Promise<number>;
 
 export function EditProfile(arg1:string,arg2:string,arg3:backend.ProfileData):Promise<void>;
 
@@ -37,6 +37,8 @@ export function GetObfsMode():Promise<string>;
 export function GetProfile(arg1:string):Promise<backend.ProfileData>;
 
 export function GetRussiaDirect():Promise<backend.RussiaInfo>;
+
+export function GetTunnelView():Promise<backend.TunnelView>;
 
 export function GetVersion():Promise<string>;
 

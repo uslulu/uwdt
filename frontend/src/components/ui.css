@@ -6,6 +6,7 @@
   position: fixed;
   inset: 0;
   background: var(--overlay-bg);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;

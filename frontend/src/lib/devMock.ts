@@ -31,6 +31,8 @@ const mockRuntime = {
 };
 
 let connected = false;
+let attempt = 0;
+let pending = false;
 let excludes: { value: string; enabled: boolean }[] = [
   { value: 'example.ru', enabled: true },
   { value: '10.0.0.0/8', enabled: false },
@@ -40,14 +42,14 @@ let russia = { enabled: true, count: 15234, updated: '2026-10-28' };
 let cumUp = 0;
 let cumDown = 0;
 
-function startStats() {
+function startStats(session: number) {
   stopStats();
   cumUp = 0;
   cumDown = 0;
   statsTimer = setInterval(() => {
     cumUp += 12000 + Math.random() * 40000;
     cumDown += 400000 + Math.random() * 600000;
-    emit('stats', { active: 4, bytes_up: Math.round(cumUp), bytes_down: Math.round(cumDown) });
+    emit('stats', { active: 4, bytes_up: Math.round(cumUp), bytes_down: Math.round(cumDown) }, session);
   }, 1000);
 }
 function stopStats() { if (statsTimer) { clearInterval(statsTimer); statsTimer = null; } }
@@ -67,30 +69,43 @@ const mockApp: Record<string, (...args: unknown[]) => Promise<unknown>> = {
   DeleteProfile: async () => {},
   GetProfile: async () => null,
   Connect: async () => {
-    emit('state_changed', 'connecting');
-    emit('stage', 'Резолвлю адрес сервера…');
-    setTimeout(() => emit('stage', 'Создаю TURN-сессию…'), 500);
+    pending = true;
+    const current = ++attempt;
+    emit('state_changed', 'connecting', current);
+    emit('stage', 'Резолвлю адрес сервера…', current);
+    setTimeout(() => current === attempt && emit('stage', 'Создаю TURN-сессию…', current), 500);
     setTimeout(() => {
+      if (current !== attempt) return;
       connected = true;
-      emit('state_changed', 'connected');
-      startStats();
+      emit('state_changed', 'connected', current);
+      startStats(current);
     }, 1400);
   },
   ConnectXray: async () => {
-    emit('state_changed', 'connecting');
-    emit('stage', 'Запускаю Xray…');
+    pending = true;
+    const current = ++attempt;
+    emit('state_changed', 'connecting', current);
+    emit('stage', 'Запускаю Xray…', current);
     setTimeout(() => {
+      if (current !== attempt) return;
       connected = true;
-      emit('state_changed', 'connected');
-      startStats();
+      emit('state_changed', 'connected', current);
+      startStats(current);
     }, 1100);
   },
   Disconnect: async () => {
+    const current = attempt++;
+    pending = false;
     connected = false;
     stopStats();
-    emit('state_changed', 'stopped');
+    emit('state_changed', 'stopped', current);
+    return current;
   },
   IsRunning: async () => connected,
+  GetTunnelView: async () => ({
+    id: attempt, revision: 0, state: connected ? 'connected' : pending ? 'connecting' : 'idle',
+    connectedAt: 0, health: '', stage: '', degraded: false,
+  }),
   GetAutoStart: async () => true,
   SetAutoStart: async () => {},
   GetObfsAccepted: async () => true,

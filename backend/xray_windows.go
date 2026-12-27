@@ -30,7 +30,7 @@ func (w *WG) applyXrayWindows(link string, serverIPs []string, logf wgLogFunc) e
 	if gw == "" {
 		return fmt.Errorf("не найден шлюз физической сети")
 	}
-	logf("Default gateway: " + gw)
+	logf("Шлюз по умолчанию определён")
 
 	// Исключения — до маршрутов туннеля: адрес сервера VLESS (иначе Xray
 	// зациклится сам на себя), встроенные, пользовательские и «Россия»

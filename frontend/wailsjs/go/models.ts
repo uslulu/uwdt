@@ -164,6 +164,30 @@ export class ConnectParams {
 		    return a;
 		}
 	}
+	export class TunnelView {
+	    id: number;
+	    revision: number;
+	    state: string;
+	    connectedAt: number;
+	    health: string;
+	    stage: string;
+	    degraded: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new TunnelView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.revision = source["revision"];
+	        this.state = source["state"];
+	        this.connectedAt = source["connectedAt"];
+	        this.health = source["health"];
+	        this.stage = source["stage"];
+	        this.degraded = source["degraded"];
+	    }
+	}
 	export class UpdateInfo {
 	    available: boolean;
 	    version: string;

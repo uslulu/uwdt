@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"log"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -86,7 +85,7 @@ func (d *Dispatcher) Register(w *WorkerSlot) {
 	copy(newWorkers, *oldWorkers)
 	newWorkers[len(*oldWorkers)] = w
 	d.workers.Store(&newWorkers)
-	log.Printf("[ДИСП] Воркер #%d зарегистрирован (всего: %d)", w.ID, len(newWorkers))
+	diagnosticf("[ДИСП] Воркер #%d зарегистрирован (всего: %d)", w.ID, len(newWorkers))
 }
 
 func (d *Dispatcher) Unregister(slot *WorkerSlot) {
@@ -100,7 +99,7 @@ func (d *Dispatcher) Unregister(slot *WorkerSlot) {
 		}
 	}
 	d.workers.Store(&newWorkers)
-	log.Printf("[ДИСП] Воркер #%d отключён (осталось: %d)", slot.ID, len(newWorkers))
+	diagnosticf("[ДИСП] Воркер #%d отключён (осталось: %d)", slot.ID, len(newWorkers))
 }
 
 func (d *Dispatcher) readLoop() {

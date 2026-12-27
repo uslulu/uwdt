@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -49,14 +50,11 @@ func parseNetList(text string) []string {
 }
 
 func validExcludeNet(c string) (string, bool) {
-	ip, n, err := net.ParseCIDR(c)
-	if err != nil || ip.To4() == nil {
+	prefix, err := netip.ParsePrefix(c)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 8 {
 		return "", false
 	}
-	if ones, _ := n.Mask.Size(); ones < 8 {
-		return "", false
-	}
-	return n.String(), true
+	return prefix.Masked().String(), true
 }
 
 // russiaNets — актуальный список: кэш с диска, если он есть и цел, иначе вшитый снимок.
@@ -123,7 +121,7 @@ func refreshRussiaNets(logf wgLogFunc) {
 	nets, err := fetchRussiaNets()
 	if err != nil {
 		if logf != nil {
-			logf("Список российских сетей не обновлён: " + err.Error())
+			logf("Список российских сетей не обновлён")
 		}
 		return
 	}
@@ -170,7 +168,7 @@ func aggregateNets(prefixes []string) []string {
 	var spans []span
 	for _, p := range prefixes {
 		_, n, err := net.ParseCIDR(strings.TrimSpace(p))
-		if err != nil || n.IP.To4() == nil {
+		if err != nil || len(n.Mask) != net.IPv4len {
 			continue
 		}
 		lo := uint64(binary.BigEndian.Uint32(n.IP.To4()))

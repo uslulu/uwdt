@@ -30,9 +30,9 @@ type sessionHealth struct {
 
 func wallNow() time.Time { return time.Now().Round(0) } // без монотонных часов: они во сне стоят
 
-func (b *Bridge) reportHealth(message string) {
-	b.onEvent("health", message)
-	b.log("[ДИАГНОСТИКА] " + message)
+func (b *Bridge) reportHealth(sessID uint64, message string) {
+	b.emitSession(sessID, "health", message)
+	b.log(sessID, "[ДИАГНОСТИКА] "+message)
 }
 
 func (b *Bridge) noteStats(active int32) {
@@ -63,6 +63,9 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			return
 		case <-t.C:
 		}
+		if !b.checkHelper(sessID) {
+			return
+		}
 		now := wallNow()
 		gap := now.Sub(last)
 		last = now
@@ -83,7 +86,7 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			// TCP-соединения к TURN за время сна умерли, но выглядят живыми, пока
 			// запись в них не упадёт; трафик тем временем уходит в пустоту
 			dropped := core.DropSessions()
-			b.log(fmt.Sprintf("[СТОРОЖ] Мак спал %s — переподключаю каналы (%d)", gap.Round(time.Minute), dropped))
+			b.log(sessID, fmt.Sprintf("[СТОРОЖ] Мак спал %s — переподключаю каналы (%d)", gap.Round(time.Minute), dropped))
 			continue
 		}
 		up, deg, act := h.tunnelUp, h.degraded, h.active
@@ -96,8 +99,8 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			if err := wg.SetTunnelRoutes(false); err != nil {
 				lastRemovalAttempt = now
 				routeRemovalFailed = true
-				b.log("[СТОРОЖ] Снятие маршрутов: " + err.Error())
-				b.reportHealth("Каналы к серверу отсутствуют. Не удалось снять маршруты туннеля. Переподключите UWDT.")
+				b.log(sessID, "[СТОРОЖ] Ошибка снятия маршрутов")
+				b.reportHealth(sessID, "Каналы к серверу отсутствуют. Не удалось снять маршруты туннеля. Переподключите UWDT.")
 				continue
 			}
 			routeRemovalFailed = false
@@ -106,14 +109,14 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			h.degraded = true
 			h.lastResetAt = now
 			b.mu.Unlock()
-			b.onEvent("degraded", true)
-			b.reportHealth("Каналы к серверу отсутствуют. Маршруты IPv4 туннеля сняты. Восстанавливаю связь.")
-			b.log(fmt.Sprintf("[СТОРОЖ] Нет каналов к серверу %s — интернет пока напрямую, восстанавливаю", silent.Round(time.Second)))
+			b.emitSession(sessID, "degraded", true)
+			b.reportHealth(sessID, "Каналы к серверу отсутствуют. Маршруты IPv4 туннеля сняты. Восстанавливаю связь.")
+			b.log(sessID, fmt.Sprintf("[СТОРОЖ] Нет каналов к серверу %s — интернет пока напрямую, восстанавливаю", silent.Round(time.Second)))
 		case (deg || routeRemovalFailed) && act > 0 && now.Sub(lastRestoreAttempt) >= deadAfter:
 			if err := wg.SetTunnelRoutes(true); err != nil {
 				lastRestoreAttempt = now
-				b.log("[СТОРОЖ] Восстановление маршрутов: " + err.Error())
-				b.reportHealth("Каналы вернулись, но не удалось восстановить маршруты туннеля. Переподключите UWDT.")
+				b.log(sessID, "[СТОРОЖ] Ошибка восстановления маршрутов")
+				b.reportHealth(sessID, "Каналы вернулись, но не удалось восстановить маршруты туннеля. Переподключите UWDT.")
 				continue
 			}
 			routeRemovalFailed = false
@@ -121,11 +124,11 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 			b.mu.Lock()
 			h.degraded = false
 			b.mu.Unlock()
-			b.onEvent("degraded", false)
-			b.onEvent("health", "")
-			b.log("[СТОРОЖ] Каналы вернулись — трафик снова через туннель")
+			b.emitSession(sessID, "degraded", false)
+			b.emitSession(sessID, "health", "")
+			b.log(sessID, "[СТОРОЖ] Каналы вернулись — трафик снова через туннель")
 		case needReset && act == 0:
-			b.reportHealth("Автовосстановление затянулось. Переподключите туннель; если это не поможет — перезапустите UWDT. Повторяю восстановление каналов.")
+			b.reportHealth(sessID, "Автовосстановление затянулось. Переподключите туннель; если это не поможет — перезапустите UWDT. Повторяю восстановление каналов.")
 			core.ResetSessionState()
 			b.mu.Lock()
 			h.lastResetAt = now
@@ -135,10 +138,30 @@ func (b *Bridge) watchdog(sessID uint64, eventsDone <-chan struct{}) {
 }
 
 // log — сообщение и в интерфейс, и в файл сессии.
-func (b *Bridge) log(msg string) {
-	b.onEvent("log", "INFO", msg)
+func (b *Bridge) log(sessID uint64, msg string) {
+	b.emitSession(sessID, "log", "INFO", msg)
 	b.mu.Lock()
 	file := b.logFile
 	b.mu.Unlock()
 	file.Write("INFO", msg)
+}
+
+// Both engines already have periodic work. Losing the privileged peer means
+// that route ownership and DNS restoration are no longer assured.
+func (b *Bridge) checkHelper(id uint64) bool {
+	if b.helperAlive() {
+		return true
+	}
+	b.mu.Lock()
+	if id != b.session || b.stopping || !b.running {
+		b.mu.Unlock()
+		return false
+	}
+	engine := b.engine
+	b.mu.Unlock()
+	b.reportHealth(id, "Потеряна связь с helper. Останавливаю туннель. Проверьте DNS и маршруты.")
+	if engine != nil {
+		engine.stop()
+	}
+	return false
 }

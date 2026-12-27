@@ -77,14 +77,14 @@ func (b *Bridge) handleCaptchaRequest(ctx context.Context, session uint64, data 
 	}
 	defer captchaWindowMu.Unlock()
 
-	b.onEvent("captcha_window", "open")
-	b.onEvent("stage", "Решите капчу в открывшемся окне")
-	b.onEvent("log", "INFO", "[КАПЧА] ВКонтакте просит пройти проверку — решите капчу в открывшемся окне")
+	b.emitSession(session, "captcha_window", "open")
+	b.emitSession(session, "stage", "Решите капчу в открывшемся окне")
+	b.emitSession(session, "log", "INFO", "[КАПЧА] ВКонтакте просит пройти проверку — решите капчу в открывшемся окне")
 	token, err := runCaptchaWindow(ctx, req.RedirectURI)
-	b.onEvent("captcha_window", "closed")
+	b.emitSession(session, "captcha_window", "closed")
 
 	b.mu.Lock()
-	c := b.core
+	c, _ := b.engine.(captchaSolver)
 	if b.session != session || b.stopping {
 		c = nil
 	}
@@ -93,11 +93,11 @@ func (b *Bridge) handleCaptchaRequest(ctx context.Context, session uint64, data 
 		return
 	}
 	if err != nil {
-		b.onEvent("log", "ERROR", "[КАПЧА] "+err.Error())
+		b.emitSession(session, "log", "ERROR", "[КАПЧА] "+err.Error())
 		c.SolveCaptcha("error:" + err.Error())
 		return
 	}
-	b.onEvent("log", "INFO", "[КАПЧА] Проверка пройдена, продолжаю подключение")
+	b.emitSession(session, "log", "INFO", "[КАПЧА] Проверка пройдена, продолжаю подключение")
 	c.SolveCaptcha(token)
 }
 

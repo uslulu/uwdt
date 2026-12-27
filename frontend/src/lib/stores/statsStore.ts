@@ -51,7 +51,7 @@ export function formatRate(bps: number): { value: string; unit: string } {
 let connectedAt: number | null = null;
 
 export const sessionClock = {
-  start: () => { if (connectedAt == null) connectedAt = Date.now(); },
+  start: (at?: number) => { if (at && at > 0) connectedAt = at; else connectedAt ??= Date.now(); },
   stop: () => { connectedAt = null; },
   since: () => connectedAt,
 };

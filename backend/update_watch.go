@@ -28,7 +28,7 @@ func (a *App) watchUpdates() {
 		last = wallNow()
 		info, err := CheckUpdate(Version)
 		if err != nil {
-			log.Printf("[UPDATE] Проверка не удалась: %v", err)
+			log.Print("[UPDATE] Проверка не удалась")
 			last = time.Time{} // сеть могла перестраиваться — повторим на следующем тике, а не через час
 			return
 		}

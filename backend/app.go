@@ -6,7 +6,7 @@ import (
 	wails "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const Version = "1.11.0"
+const Version = "1.11.1"
 
 // localTestVersion is set by the linker for standalone local test builds.
 var localTestVersion string
@@ -71,8 +71,22 @@ func (a *App) Connect(params ConnectParams) error {
 	return a.bridge.Connect(params)
 }
 
-func (a *App) Disconnect() error {
-	return a.bridge.Disconnect()
+func (a *App) Disconnect() (uint64, error) {
+	return a.bridge.disconnectSession()
+}
+
+// GetTunnelView waits for any in-flight lifecycle operation. In particular,
+// cleanup may fail after disconnecting, losing the normal RPC return value.
+func (a *App) GetTunnelView() TunnelView {
+	b := a.bridge
+	b.lifecycle.Lock()
+	defer b.lifecycle.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.running {
+		return TunnelView{ID: b.session, State: "idle", Revision: b.view.Revision}
+	}
+	return b.view
 }
 
 func (a *App) IsRunning() bool {
@@ -157,13 +171,30 @@ func (a *App) RuleStatus() string {
 	}
 	wg.ruleMu.Lock()
 	defer wg.ruleMu.Unlock()
+	if wg.dnsWarning != "" {
+		return wg.dnsWarning
+	}
 	if wg.ruleStatus != "" {
 		return wg.ruleStatus
 	}
 	return "При следующем подключении"
 }
+
+// Capture ownership before scheduling asynchronous rule refreshes.
+func (a *App) ruleLogger(prefix string) wgLogFunc {
+	if b := a.bridge; b != nil {
+		b.mu.Lock()
+		id, running := b.session, b.running
+		b.mu.Unlock()
+		if running {
+			return func(msg string) { b.emitSession(id, "log", "INFO", prefix+msg) }
+		}
+	}
+	return func(msg string) { a.onBridgeEvent("log", "INFO", prefix+msg) }
+}
+
 func (a *App) RetryRules() {
-	wg.RefreshExcludes(func(msg string) { a.onBridgeEvent("log", "INFO", msg) })
+	wg.RefreshExcludes(a.ruleLogger(""))
 }
 
 func (a *App) GetExcludes() []ExcludeEntry {
@@ -183,7 +214,7 @@ func (a *App) SetExcludes(entries []ExcludeEntry) ([]ExcludeEntry, error) {
 	if err := a.store.updateSettings(func(s *AppSettings) { s.Excludes = clean }); err != nil {
 		return nil, err
 	}
-	go wg.refreshTask(func(msg string) { a.onBridgeEvent("log", "INFO", "[WG] "+msg) })()
+	go wg.refreshTask(a.ruleLogger("[WG] "))()
 	if clean == nil {
 		clean = []ExcludeEntry{}
 	}
@@ -209,7 +240,7 @@ func (a *App) SetRussiaDirect(v bool) (RussiaInfo, error) {
 	if err := a.store.updateSettings(func(s *AppSettings) { s.RussiaDirect = v }); err != nil {
 		return RussiaInfo{}, err
 	}
-	go wg.refreshTask(func(msg string) { a.onBridgeEvent("log", "INFO", "[WG] "+msg) })()
+	go wg.refreshTask(a.ruleLogger("[WG] "))()
 	return a.GetRussiaDirect(), nil
 }
 

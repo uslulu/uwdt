@@ -72,7 +72,7 @@ func buildXrayConfig(link string, mtu int, tunName string) ([]byte, error) {
 		user["flow"] = flow
 	}
 	cfg := map[string]any{
-		"log":      map[string]any{"loglevel": "warning", "access": "none"},
+		"log":      map[string]any{"loglevel": "warning", "access": "none", "error": "none"},
 		"inbounds": []any{},
 		"outbounds": []any{
 			map[string]any{"tag": "proxy", "protocol": "vless", "settings": user, "streamSettings": stream},
@@ -314,8 +314,16 @@ func restoreXrayLog() {
 type xrayLogHandler struct{ logf wgLogFunc }
 
 func (h xrayLogHandler) Handle(msg xlog.Message) {
-	if m, ok := msg.(*xlog.GeneralMessage); ok && m.Severity <= xlog.Severity_Warning {
-		h.logf(msg.String())
+	m, ok := msg.(*xlog.GeneralMessage)
+	if !ok || m == nil || h.logf == nil {
+		return
+	}
+	// Content may include destination URLs or whole profiles. Do not stringify it.
+	switch m.Severity {
+	case xlog.Severity_Warning:
+		h.logf("Предупреждение Xray")
+	case xlog.Severity_Error:
+		h.logf("Ошибка Xray")
 	}
 }
 
@@ -343,6 +351,9 @@ func CheckXrayLink(link string) error {
 	if err != nil {
 		return err
 	}
-	_, err = core.New(cfg) // собирает все модули, но ничего не запускает
-	return err
+	instance, err := core.New(cfg) // собирает все модули, но ничего не запускает
+	if err != nil {
+		return err
+	}
+	return instance.Close()
 }

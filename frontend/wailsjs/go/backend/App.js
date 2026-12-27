@@ -74,6 +74,10 @@ export function GetRussiaDirect() {
   return window['go']['backend']['App']['GetRussiaDirect']();
 }
 
+export function GetTunnelView() {
+  return window['go']['backend']['App']['GetTunnelView']();
+}
+
 export function GetVersion() {
   return window['go']['backend']['App']['GetVersion']();
 }

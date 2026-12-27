@@ -203,7 +203,7 @@ export default function Excludes({ onClose }: Props) {
           <div className="ex-russia-text">
             <span className="ex-russia-title">Россия напрямую</span>
             <span className="ex-russia-sub">
-              {ru ? `Российские IPv4-сети · ${ru.count.toLocaleString('ru-RU')} сетей${ru.updated ? `, список от ${ru.updated}` : ''}` : 'Загрузка…'}
+              {ru ? `${ru.count.toLocaleString('ru-RU')} сетей IPv4${ru.updated ? ` · список от ${ru.updated}` : ''}` : 'Загрузка…'}
             </span>
           </div>
           <button

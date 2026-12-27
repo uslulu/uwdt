@@ -37,8 +37,8 @@ type Store struct {
 // NewStore создаёт Store и создаёт директории если нужно.
 func NewStore() *Store {
 	dir := configDir()
-	os.MkdirAll(filepath.Join(dir, "servers"), 0o755)
-	os.MkdirAll(filepath.Join(dir, "logs"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "servers"), 0o700)
+	os.MkdirAll(filepath.Join(dir, "logs"), 0o700)
 	return &Store{baseDir: dir}
 }
 
@@ -131,7 +131,7 @@ func (s *Store) profiles() (map[string]string, error) {
 	}
 	paths := make(map[string]string)
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())

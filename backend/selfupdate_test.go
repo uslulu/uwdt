@@ -64,3 +64,22 @@ func TestDownloadVerifiedLive(t *testing.T) {
 	os.Remove(path)
 	t.Logf("скачано и проверено за %s", time.Since(start).Round(time.Second))
 }
+
+func TestUpdateRejectsWrongRangeAndOversize(t *testing.T) {
+	for _, h := range []string{"bytes 0-0/999999999", "bytes 0-0/32"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Range", h)
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write([]byte("abcd"))
+		}))
+		f, err := os.CreateTemp(t.TempDir(), "u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if downloadParallel(srv.Client(), srv.URL, f, func(int) {}) == nil {
+			t.Error("accepted", h)
+		}
+		f.Close()
+		srv.Close()
+	}
+}

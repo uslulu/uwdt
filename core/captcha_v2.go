@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	mathrand "math/rand"
 	"regexp"
 	"strconv"
@@ -132,7 +131,7 @@ func solveVkCaptchaV2Attempts(
 	if maxAttempts < 1 {
 		maxAttempts = 10
 	}
-	log.Printf("[КАПЧА] Решаю VK Smart Captcha автоматически (v2, попыток=%d)...", maxAttempts)
+	diagnosticf("[КАПЧА] Решаю VK Smart Captcha автоматически (v2, попыток=%d)...", maxAttempts)
 
 	s := &captchaV2Session{ctx: ctx, client: client, profile: profile, savedProfile: savedProfile}
 
@@ -141,9 +140,9 @@ func solveVkCaptchaV2Attempts(
 		if solveErr == nil {
 			return token, nil
 		}
-		log.Printf("[КАПЧА] v2 попытка %d ошибка: %v", attempt, solveErr)
+		diagnosticf("[КАПЧА] v2 попытка %d ошибка: %v", attempt, solveErr)
 		if errors.Is(solveErr, errCaptchaV2RateLimit) {
-			log.Printf("[КАПЧА] Превышен лимит сессии капчи. Ожидаю 5 секунд...")
+			diagnosticf("[КАПЧА] Превышен лимит сессии капчи. Ожидаю 5 секунд...")
 			time.Sleep(5 * time.Second)
 			continue
 		}
@@ -189,12 +188,12 @@ func (s *captchaV2Session) solveOnce(captchaErr *VkCaptchaError) (string, error)
 		return "", errors.New("failed to find slider captcha settings")
 	}
 
-	log.Printf("[КАПЧА] v2 solving pow difficulty=%d", page.PowDifficulty)
+	diagnosticf("[КАПЧА] v2 solving pow difficulty=%d", page.PowDifficulty)
 	hash := solveCaptchaPoWV2(s.ctx, page.PowInput, page.PowDifficulty)
 	if hash == "" {
 		return "", errors.New("captcha pow failed")
 	}
-	log.Printf("[КАПЧА] v2 pow solved")
+	diagnosticf("[КАПЧА] v2 pow solved")
 
 	base := captchaV2BaseValues(captchaErr.SessionToken)
 	if _, settingsErr := s.captchaRequest("captchaNotRobot.settings", base); settingsErr != nil {
@@ -211,7 +210,7 @@ func (s *captchaV2Session) solveOnce(captchaErr *VkCaptchaError) (string, error)
 
 	if m := reCaptchaV2Version.FindStringSubmatch(page.ScriptURL); len(m) > 1 {
 		if m[1] != captchaV2ScriptVersion {
-			log.Printf("[КАПЧА] v2 script version drift: known=%s latest=%s", captchaV2ScriptVersion, m[1])
+			diagnosticf("[КАПЧА] v2 script version drift: known=%s latest=%s", captchaV2ScriptVersion, m[1])
 		}
 	}
 
@@ -226,7 +225,7 @@ func (s *captchaV2Session) solveOnce(captchaErr *VkCaptchaError) (string, error)
 	}
 	var token string
 	for {
-		log.Printf("[КАПЧА] v2 solving show_type=%s", showType)
+		diagnosticf("[КАПЧА] v2 solving show_type=%s", showType)
 		switch showType {
 		case "slider":
 			token, err = s.solveSliderCaptcha(captchaErr.SessionToken, browserFP, hash, sliderSettings, debugInfo)
@@ -239,7 +238,7 @@ func (s *captchaV2Session) solveOnce(captchaErr *VkCaptchaError) (string, error)
 			break
 		}
 		if errors.Is(err, errCaptchaV2Bot) && !strings.EqualFold(showType, "slider") && sliderSettings != "" {
-			log.Printf("[КАПЧА] v2 checkbox returned BOT, trying slider")
+			diagnosticf("[КАПЧА] v2 checkbox returned BOT, trying slider")
 			showType = "slider"
 			continue
 		}
@@ -251,7 +250,7 @@ func (s *captchaV2Session) solveOnce(captchaErr *VkCaptchaError) (string, error)
 	}
 
 	if _, endErr := s.captchaRequest("captchaNotRobot.endSession", base); endErr != nil {
-		log.Printf("[КАПЧА] v2 endSession failed: %v", endErr)
+		diagnosticf("[КАПЧА] v2 endSession failed: %v", endErr)
 	}
 	return token, nil
 }
@@ -306,7 +305,7 @@ func (s *captchaV2Session) fetchDebugInfo(scriptURL string) (string, error) {
 	}
 	v := string(m[1])
 	captchaV2DebugCache.Store(scriptURL, v)
-	log.Printf("[КАПЧА] v2 debug_info fetched url=%s", scriptURL)
+	diagnosticf("[КАПЧА] v2 debug_info fetched")
 	return v, nil
 }
 
@@ -399,9 +398,9 @@ func (s *captchaV2Session) performCaptchaCheck(
 		return nil, err
 	}
 	if check.ShowType != "" {
-		log.Printf("[КАПЧА] v2 check status=%s show_type=%s", check.Status, check.ShowType)
+		diagnosticf("[КАПЧА] v2 check status=%s show_type=%s", check.Status, check.ShowType)
 	} else {
-		log.Printf("[КАПЧА] v2 check status=%s", check.Status)
+		diagnosticf("[КАПЧА] v2 check status=%s", check.Status)
 	}
 	return check, nil
 }
@@ -409,7 +408,7 @@ func (s *captchaV2Session) performCaptchaCheck(
 func parseCaptchaV2Check(raw map[string]any) (*captchaV2Check, error) {
 	resp, ok := raw["response"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("invalid captcha check response: %v", raw)
+		return nil, fmt.Errorf("invalid captcha check response")
 	}
 	out := &captchaV2Check{
 		Status:       captchaV2StringifyAny(resp["status"]),
@@ -417,7 +416,7 @@ func parseCaptchaV2Check(raw map[string]any) (*captchaV2Check, error) {
 		ShowType:     captchaV2StringifyAny(resp["show_captcha_type"]),
 	}
 	if out.Status == "" {
-		return nil, fmt.Errorf("captcha check status missing: %v", raw)
+		return nil, fmt.Errorf("captcha check status missing")
 	}
 	return out, nil
 }
@@ -530,7 +529,7 @@ func (s *captchaV2Session) doRaw(
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
-			log.Printf("[КАПЧА] v2 close body: %s", closeErr)
+			diagnosticf("[КАПЧА] v2 close body: %s", closeErr)
 		}
 	}()
 	return io.ReadAll(resp.Body)
@@ -617,22 +616,7 @@ func (e *VkCaptchaError) Error() string {
 		return "VK captcha required"
 	}
 	if e.ErrorCode != 0 && e.ErrorCode != 14 {
-		if e.ErrorMsg != "" {
-			return fmt.Sprintf("VK API error %d: %s", e.ErrorCode, e.ErrorMsg)
-		}
 		return fmt.Sprintf("VK API error %d", e.ErrorCode)
-	}
-	if e.RedirectURI != "" {
-		return fmt.Sprintf("VK captcha required: redirect_uri, sid=%q", e.CaptchaSid)
-	}
-	if e.CaptchaImg != "" {
-		return fmt.Sprintf("VK captcha required: captcha_img, sid=%q", e.CaptchaSid)
-	}
-	if e.CaptchaSid != "" {
-		return fmt.Sprintf("VK captcha required: sid=%q", e.CaptchaSid)
-	}
-	if e.ErrorMsg != "" {
-		return fmt.Sprintf("VK captcha required: %s", e.ErrorMsg)
 	}
 	return "VK captcha required"
 }

@@ -117,3 +117,69 @@ it('migrates a synthetic subscription after verified readback', async () => {
   expect(localStorage.getItem('wdtt_servers:v1')).toBeNull();
   expect(serverStore.getAll()).toEqual(old);
 });
+
+describe('Возврат удалённых серверов', () => {
+  const profile = { name: 'A', host: 'example.org', password: '' };
+  const subUrl = 'https://example.org/sub';
+
+  it('сохраняет правки и новые профили, внесённые до возврата подписки', async () => {
+    const first = await serverStore.add({ ...profile, subUrl });
+    const other = await serverStore.add(profile);
+    const last = await serverStore.add({ ...profile, subUrl, name: 'B' });
+    const undo = await serverStore.removeWithUndo({ subUrl });
+    expect(serverStore.getAll()).toEqual([other]);
+    const added = await serverStore.add({ ...profile, name: 'C' });
+    const edited = { ...other, name: 'Новый' };
+    await Promise.all([serverStore.update(edited), undo()]);
+    expect(serverStore.getAll()).toEqual([first, edited, last, added]);
+  });
+
+  it('не заменяет повторно импортированную подписку', async () => {
+    await serverStore.add({ ...profile, subUrl });
+    const undo = await serverStore.removeWithUndo({ subUrl });
+    const fresh = await serverStore.add({ ...profile, subUrl, name: 'B' });
+    await undo();
+    expect(serverStore.getAll()).toEqual([fresh]);
+  });
+
+  it('возвращает один сервер без дублирования', async () => {
+    const server = await serverStore.add({ ...profile, subUrl });
+    const undo = await serverStore.removeWithUndo({ id: server.id });
+    expect(serverStore.getAll()).toEqual([]);
+    await undo();
+    await undo();
+    expect(serverStore.getAll()).toEqual([server]);
+  });
+});
+
+describe('Обновление подписки', () => {
+  const sub = {
+    title: 'Test', url: 'https://example.org/a', skipped: 0,
+    servers: ['a','b'].map(link => ({ name: 'Same', host: 'example.org', transport: 'tcp', link, port: 443, security: 'tls' })),
+  };
+
+  it('сохраняет параллельную правку и разные идентификаторы одноимённых серверов', async () => {
+    const rows = await serverStore.replaceSubscription(sub);
+    const [added, refreshed] = await Promise.all([
+      serverStore.add({ name: 'C', host: 'example.org', password: '' }),
+      serverStore.replaceSubscription(sub, true),
+    ]);
+    expect(refreshed.map(s => s.id)).toEqual(rows.map(s => s.id));
+    expect(new Set(refreshed.map(s => s.id)).size).toBe(2);
+    expect(serverStore.getAll()).toEqual([...refreshed, added]);
+  });
+
+  it('запоздавший ответ не восстанавливает удалённую подписку', async () => {
+    await serverStore.replaceSubscription(sub);
+    const removal = serverStore.removeWithUndo({ subUrl: sub.url });
+    await expect(serverStore.replaceSubscription(sub, true)).rejects.toThrow('уже удалена');
+    await removal;
+    expect(serverStore.getAll()).toEqual([]);
+  });
+
+  it('пустой ответ сохраняет старые серверы', async () => {
+    const before = await serverStore.replaceSubscription(sub);
+    await expect(serverStore.replaceSubscription({ ...sub, servers: [] })).rejects.toThrow('нет серверов');
+    expect(serverStore.getAll()).toEqual(before);
+  });
+});

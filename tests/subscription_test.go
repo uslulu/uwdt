@@ -42,7 +42,8 @@ func TestParseSubscription_Base64Title(t *testing.T) {
 
 // Конфиг должен приниматься самим Xray для всех трёх транспортов
 func TestCheckXrayLink(t *testing.T) {
-	for _, l := range []string{linkVision, linkXHTTP, linkGRPC} {
+	const wsTLS = "vless://11111111-2222-3333-4444-555555555555@203.0.113.11:443?type=ws&security=tls&sni=example.com&path=%2Fstream#WS"
+	for _, l := range []string{linkVision, linkXHTTP, linkGRPC, wsTLS} {
 		if err := backend.CheckXrayLink(l); err != nil {
 			t.Errorf("%s: %v", l[strings.Index(l, "#"):], err)
 		}

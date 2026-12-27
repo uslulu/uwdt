@@ -113,6 +113,7 @@
 }
 .ex-add-btn:hover:not(:disabled) { background: var(--accent-hover); }
 .ex-add-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ex-error:empty { display: none; }
 .ex-error { min-height: 20px; font-size: 12px; line-height: 16px; color: var(--err); padding: 4px 2px 0; }
 
 /* Поиск по списку */
@@ -225,7 +226,16 @@
 
 dialog.ex-modal { margin: auto; color: var(--text); }
 dialog.ex-modal:not([open]) { display: none; }
-dialog.ex-modal::backdrop { background: var(--overlay-bg); backdrop-filter: blur(6px); }
+dialog.ex-modal::backdrop { background: var(--overlay-bg); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .ex-inspect { margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
 .ex-inspect summary { cursor: pointer; color: var(--text-2); }
 .ex-inspect form { display: flex; gap: 8px; margin: 8px 0; }
+
+@media (max-height: 650px) {
+  dialog.ex-modal { width: 540px; padding-block: 16px; max-height: calc(100vh - 32px); }
+  .ex-hint { margin: 0 0 10px; }
+  .ex-russia { padding: 8px 12px; margin-bottom: 10px; }
+  .ex-presets { margin-bottom: 12px; }
+  .ex-preset-row { gap: 6px; }
+  .ex-preset { padding-inline: 9px; }
+}

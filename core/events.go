@@ -2,8 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
-	"log"
 )
 
 // emitError отправляет ошибку в канал событий.
@@ -14,7 +12,7 @@ func (c *Core) emitError(code, message string, fatal bool) {
 		Message: message,
 	})
 	if fatal {
-		log.Printf("[ЯДРО] FATAL: %s — %s", code, message)
+		diagnosticf("[ЯДРО] FATAL: %s — %s", code, message)
 	}
 }
 
@@ -41,11 +39,4 @@ func (c *Core) emitCaptchaDone(success bool, errStr string) {
 	}
 	data, _ := json.Marshal(payload)
 	c.emit(Event{Type: EventEvent, Name: "captcha_done", Data: string(data)})
-}
-
-// logf логирует и отправляет в канал событий.
-func (c *Core) logf(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	log.Println(msg)
-	c.emit(Event{Type: EventLog, Level: "INFO", Message: msg})
 }

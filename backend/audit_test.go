@@ -231,7 +231,7 @@ func TestDisconnectThenXrayWaitsForOldTURNConsumer(t *testing.T) {
 	bridge.session = 1
 	oldDone := make(chan struct{})
 	bridge.sessionWorkDone = oldDone
-	bridge.applyXray = func(string, []string, wgLogFunc) error { return nil }
+	bridge.applyXray = func(context.Context, string, []string, wgLogFunc) error { return nil }
 	disconnected := make(chan struct{})
 	go func() { bridge.Disconnect(); close(disconnected) }()
 	deadline := time.After(2 * time.Second)

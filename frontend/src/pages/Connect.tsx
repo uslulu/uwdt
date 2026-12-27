@@ -16,11 +16,11 @@ import EditServer from '../modals/Edit-server';
 import { serverStore, settingsStore } from '../lib/store';
 import { tunnelStore } from '../lib/stores/tunnelStore';
 import { toastStore } from '../lib/stores/toastStore';
-import { logStore } from '../lib/stores/logStore';
+import { startTunnel, stopTunnel } from '../lib/stores/tunnelActions';
 import { wdttLinkStore } from '../lib/utils/wdttLink';
 import { CreateProfile } from '../../wailsjs/go/backend/App';
 import type { Server, TunnelState } from '../lib/types';
-import { Connect as WailsConnect, Disconnect as WailsDisconnect, ListProfiles, ConnectXray, FetchSubscription, PingServers, CancelPings, RuleStatus, GetExcludes, GetRussiaDirect } from '../../wailsjs/go/backend/App';
+import { Connect as WailsConnect, ListProfiles, ConnectXray, FetchSubscription, PingServers, CancelPings, RuleStatus, GetExcludes, GetRussiaDirect } from '../../wailsjs/go/backend/App';
 import type { backend } from '../../wailsjs/go/models';
 import Bubble from '../components/Bubble';
 import { statsStore, formatRate, formatDuration, sessionClock, type TunnelStats } from '../lib/stores/statsStore';
@@ -77,6 +77,7 @@ function ServerIcon({ iconKey, size }: { iconKey?: string; size: number }) {
 }
 
 const TUNNEL_LABEL: Record<TunnelState, string> = {
+  unknown: 'Повторить отключение',
   idle: 'Подключить',
   connecting: 'Отменить подключение',
   connected: 'Отключить',
@@ -84,6 +85,7 @@ const TUNNEL_LABEL: Record<TunnelState, string> = {
 };
 
 const STATUS_TITLE: Record<TunnelState, string> = {
+  unknown: 'Отключение не подтверждено',
   idle: 'Не подключено',
   connecting: 'Подключение…',
   connected: 'Подключено',
@@ -121,9 +123,9 @@ function PowerButton({ tunnelState, linkFlash, selected, onTunnel }: {
       type="button"
       className={`power-btn${linkFlash ? ' power-btn--flash' : ''}${selected?.kind === 'xray' ? ' power-btn--sub' : ''}`}
       onClick={onTunnel}
-      disabled={!selected || tunnelState === 'disconnecting'}
-      title={selected ? TUNNEL_LABEL[tunnelState] : 'Добавьте сервер'}
-      aria-label={selected ? TUNNEL_LABEL[tunnelState] : 'Добавьте сервер'}
+      disabled={(!selected && tunnelState === 'idle') || tunnelState === 'disconnecting'}
+      title={selected || tunnelState !== 'idle' ? TUNNEL_LABEL[tunnelState] : 'Добавьте сервер'}
+      aria-label={selected || tunnelState !== 'idle' ? TUNNEL_LABEL[tunnelState] : 'Добавьте сервер'}
     >
       <Ripples state={tunnelState} />
       <Bubble state={tunnelState} />
@@ -260,7 +262,15 @@ function PingBadge({ ms, pinging }: { ms?: number; pinging: boolean }) {
 }
 
 // Метка способа подключения на нижней панели
-const modeLabel = (s: Server) => (s.kind === 'xray' ? s.group || 'VLESS' : 'VK TURN');
+const modeLabel = (s: Server) => (s.kind === 'xray' ? 'Xray · VLESS' : 'WireGuard · VK TURN');
+
+// Keep the original profile name for editing and matching subscriptions.
+function selectorName({ icon, name }: Server) {
+  const country = icon?.match(/^flag-([a-z]{2})$/)?.[1];
+  if (!country) return name;
+  const flag = Array.from(country, c => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 97)).join('');
+  return name.startsWith(flag) ? name.slice(flag.length).trimStart() || name : name;
+}
 
 function ServerSelector({ servers, selected, listOpen, onToggleList, onSelect, onIconClick, onEdit, onRemove, pings, pinging, busySub, onRefreshSub, onDeleteSub }: {
   servers: Server[]; selected: Server | null; listOpen: boolean;
@@ -287,7 +297,7 @@ function ServerSelector({ servers, selected, listOpen, onToggleList, onSelect, o
               <div className="ss-head">
                 <span className="ss-icon">{g.kind === 'turn' ? <IconBrandVk size={16} stroke={2} /> : <IconListDetails size={16} stroke={2} />}</span>
                 <span className="ss-text">
-                  <span className="ss-title">{g.title}</span>
+                  <span className="ss-title" title={g.title}>{g.title}</span>
                   <span className="ss-sub">
                     {g.kind === 'turn' ? `Звонки ВК · ${serversCount(g.items.length)}` : `Подписка · ${serversCount(g.items.length)}${g.updated ? ` · обновлена ${fmtDate(g.updated)}` : ''}`}
                   </span>
@@ -297,7 +307,7 @@ function ServerSelector({ servers, selected, listOpen, onToggleList, onSelect, o
                     <button type="button" className={`ss-btn${busySub === g.url ? ' ss-btn--spin' : ''}`} onClick={() => onRefreshSub(g.url!)} disabled={busySub === g.url} title="Обновить подписку и пинг" aria-label="Обновить подписку">
                       <IconRefresh size={15} stroke={2} />
                     </button>
-                    <button type="button" className="ss-btn ss-btn--danger" onClick={() => onDeleteSub(g)} title="Удалить подписку" aria-label="Удалить подписку">
+                    <button type="button" className="ss-btn ss-btn--danger" disabled={busySub === g.url} onClick={() => onDeleteSub(g)} title="Удалить подписку" aria-label="Удалить подписку">
                       <IconTrash size={15} stroke={2} />
                     </button>
                   </>
@@ -307,23 +317,20 @@ function ServerSelector({ servers, selected, listOpen, onToggleList, onSelect, o
                 <div
                   key={s.id}
                   className={`server-item${s.id === selected?.id ? ' server-item--active' : ''}`}
-                  style={{ cursor: 'pointer' }}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelect(s)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelect(s); }}
                 >
-                  <button type="button" className="server-icon-btn" onClick={(e) => { e.stopPropagation(); onIconClick(e, s); }} aria-label="Выбрать иконку">
+                  <button type="button" className="server-icon-btn" onClick={(e) => { e.stopPropagation(); onIconClick(e, s); }} aria-label={`Выбрать иконку для ${s.name}`}>
                     <ServerIcon iconKey={s.icon} size={20} />
                   </button>
-                  <span className="status-name">{s.name}</span>
-                  {s.kind === 'xray' && <PingBadge ms={s.link ? pings[s.link] : undefined} pinging={pinging} />}
+                  <button type="button" className="server-select" aria-pressed={s.id === selected?.id} onClick={() => onSelect(s)}>
+                    <span className="status-name" title={s.name}>{selectorName(s)}</span>
+                    {s.kind === 'xray' && <PingBadge ms={s.link ? pings[s.link] : undefined} pinging={pinging} />}
+                  </button>
                   {s.kind === 'xray' ? (
-                    <button type="button" className="server-edit-btn" onClick={(e) => { e.stopPropagation(); onRemove(s); }} aria-label="Удалить сервер">
+                    <button type="button" className="server-edit-btn" onClick={(e) => { e.stopPropagation(); onRemove(s); }} aria-label={`Удалить сервер ${s.name}`}>
                       <IconTrash size={15} stroke={2} />
                     </button>
                   ) : (
-                    <button type="button" className="server-edit-btn" onClick={(e) => { e.stopPropagation(); onEdit(s); }} aria-label="Редактировать">
+                    <button type="button" className="server-edit-btn" onClick={(e) => { e.stopPropagation(); onEdit(s); }} aria-label={`Редактировать сервер ${s.name}`}>
                       <IconPencil size={15} stroke={2} />
                     </button>
                   )}
@@ -335,9 +342,9 @@ function ServerSelector({ servers, selected, listOpen, onToggleList, onSelect, o
       )}
       </AnimatePresence>
 
-      <button type="button" className={`status-server${!selected ? ' status-server--empty' : ''}`} onClick={onToggleList}>
+      <button type="button" className="status-server" aria-expanded={listOpen && servers.length > 0} onClick={onToggleList}>
         <ServerIcon iconKey={selected?.icon} size={20} />
-        <span className="status-name">{selected ? selected.name : 'Нет серверов'}</span>
+        <span className="status-name" title={selected?.name}>{selected ? selectorName(selected) : 'Нет серверов'}</span>
         {selected && <span className={`mode-chip mode-chip--${selected.kind === 'xray' ? 'sub' : 'turn'}`}>{modeLabel(selected)}</span>}
         <IconChevronUp
           size={16}
@@ -359,7 +366,7 @@ function IconPicker({ iconMenu, onPick, onClose }: {
         className="icon-picker"
         style={{
           left: Math.min(iconMenu.x, window.innerWidth - 256),
-          top: iconMenu.y - 4 - (Math.ceil(SERVER_ICONS.length / 6) * 40 + 20),
+          top: iconMenu.y,
         }}
       >
         {SERVER_ICONS.map(ic => (
@@ -389,14 +396,15 @@ export default function Connect() {
   const [listOpen, setListOpen] = useState(false);
 
   useEffect(() => {
+    let live = true;
     ListProfiles().then(async profiles => {
-      if (!profiles) return;
+      if (!live || !profiles) return;
       const existing = serverStore.getAll();
       let changed = false;
       for (const [name, p] of Object.entries(profiles)) {
         const host = p.peer || '';
         if (!host) continue;
-        const stored = existing.find(s => s.name === name || s.host === host);
+        const stored = existing.find(s => s.kind !== 'xray' && (s.name === name || s.host === host));
         if (stored) {
           if (p.workers && stored.power !== p.workers) {
             await serverStore.update({ ...stored, power: p.workers });
@@ -415,6 +423,7 @@ export default function Connect() {
       }
 
     }).catch(() => {});
+    return () => { live = false; };
   }, []);
 
   // tunnelState из глобального store — переживает смену роута
@@ -432,11 +441,11 @@ export default function Connect() {
 
 
   const selectedRef = useRef(selected);
-  const tunnelStateRef = useRef(tunnelState);
+
 
   useEffect(() => {
     selectedRef.current = selected;
-    tunnelStateRef.current = tunnelState;
+
   });
 
   useEffect(() => {
@@ -459,11 +468,30 @@ export default function Connect() {
   const [rulesOpen,setRulesOpen] = useState(false);
   const [ruleState,setRuleState]=useState('');
   useEffect(() => {
-    let live=true;let timer:ReturnType<typeof setTimeout>;
-    async function poll(){try{const s=await RuleStatus();if(live)setRuleState(s);}catch{if(live)setRuleState('Состояние неизвестно');}
-      if(live && tunnelState!=='idle')timer=setTimeout(poll,1500);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let pending = false;
+    async function poll() {
+      if (!live || pending || document.hidden) return;
+      pending = true;
+      clearTimeout(timer);
+      try {
+        const status = await RuleStatus();
+        if (live) setRuleState(status);
+      } catch {
+        if (live) setRuleState('Состояние неизвестно');
+      } finally {
+        pending = false;
+        if (live && tunnelState !== 'idle' && !document.hidden) timer = setTimeout(poll, 1500);
+      }
     }
-    void poll();return () => {live=false;clearTimeout(timer);};
+    document.addEventListener('visibilitychange', poll);
+    void poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', poll);
+    };
   },[tunnelState]);
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -475,12 +503,21 @@ export default function Connect() {
   }, [tunnelState]);
   const recentTraffic = stats && stats.active > 0 && stats.receivedAt > 0 && clock - stats.receivedAt < 15000;
   const unknown = health.toLowerCase().includes('не удалось');
+  const dnsWarning = tunnelState === 'connected' && ruleState.startsWith('Ошибка DNS');
   const recoveryFailed = ruleState.startsWith('Ошибка восстановления сети');
   const title = recoveryFailed ? 'Восстановление сети не подтверждено'
     : tunnelState !== 'connected' ? STATUS_TITLE[tunnelState]
+    : dnsWarning ? 'DNS туннеля не подтверждён'
     : unknown ? 'Состояние сети неизвестно'
     : degraded ? 'Восстановление связи'
     : recentTraffic ? 'Подключено' : 'Туннель включён';
+  const chipState = recoveryFailed || dnsWarning || tunnelState === 'unknown' || (unknown && tunnelState === 'connected') ? 'warning'
+    : title === 'Подключено' ? 'connected'
+    : shownState === 'connecting' || shownState === 'disconnecting' ? shownState : 'idle';
+  const ruleError = ruleState.startsWith('Ошибка');
+  const ruleLabel = ruleError ? 'Ошибка · подробнее'
+    : tunnelState === 'idle' ? ''
+    : ruleState.startsWith('Нет IPv4') ? 'Часть правил не применена' : ruleState;
   const [summary,setSummary] = useState('Исключения из туннеля');
   useEffect(() => {
     let revision = 0;
@@ -549,69 +586,20 @@ export default function Connect() {
     });
   }, []);
 
-  const connectingRef = useRef(false);
-
-  const doConnect = async (target?: Server) => {
-    const cur = target ?? selectedRef.current;
-    if (!cur) return;
-    if (tunnelStore.get() !== 'idle') return;
-    if (connectingRef.current) return; // guard от двойного клика
-    connectingRef.current = true;
-    if (cur.kind === 'xray') {
-      tunnelStore.set('connecting');
-      logStore.clear();
-      try {
-        await ConnectXray(cur.link ?? '', cur.name);
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logStore.push('ERROR', msg);
-        toastStore.show(msg, 6000);
-        if (tunnelStore.get() !== 'disconnecting') tunnelStore.set('idle');
-      } finally {
-        connectingRef.current = false;
-      }
-      return;
-    }
+  const doConnect = (cur: Server) => startTunnel(() => {
+    if (cur.kind === 'xray') return ConnectXray(cur.link ?? '', cur.name);
     const hashes = (cur.hashes ?? []).filter(h => h.trim());
-    tunnelStore.set('connecting');
-    logStore.clear();
-    try {
-      const workers = cur.power || Math.max(9, hashes.length * 9);
-      await WailsConnect({
-        peerAddr: cur.host,
-        password: cur.password,
-        hashes,
-        deviceId: cur.deviceId,
-        workers,
-        captchaMode: 'auto',
-        obfsMode: settingsStore.get().obfsMode || 'audio',
-        turnTcp: settingsStore.get().turnTcp || false,
-      });
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      logStore.push('ERROR', msg);
-      toastStore.show(msg, 6000);
-      if (tunnelStore.get() !== 'disconnecting') tunnelStore.set('idle');
-    } finally {
-      connectingRef.current = false;
-    }
-  };
+    const settings = settingsStore.get();
+    return WailsConnect({
+      peerAddr: cur.host, password: cur.password, hashes, deviceId: cur.deviceId,
+      workers: cur.power || Math.max(9, hashes.length * 9),
+      captchaMode: 'auto', obfsMode: settings.obfsMode || 'audio', turnTcp: settings.turnTcp || false,
+    });
+  });
 
-  const handleTunnel = async () => {
-    if (!selectedRef.current) return;
-    const state = tunnelStore.get();
-    if (state === 'idle') {
-      await doConnect();
-    } else if (state === 'connected' || state === 'connecting') {
-      tunnelStore.set('disconnecting');
-      try {
-        await WailsDisconnect();
-      } catch (e) {
-        toastStore.show(String(e),6000);
-      } finally {
-        tunnelStore.set('idle');
-      }
-    }
+  const handleTunnel = () => {
+    if (tunnelStore.get() !== 'idle') void stopTunnel();
+    else if (selectedRef.current) void doConnect(selectedRef.current);
   };
 
   const switchingRef = useRef(false);
@@ -619,6 +607,10 @@ export default function Connect() {
     setListOpen(false);
     if (server.id === selectedRef.current?.id || switchingRef.current) return;
     const state = tunnelStore.get();
+    if (state === 'unknown') {
+      toastStore.show('Повторите отключение перед сменой сервера');
+      return;
+    }
     if (state === 'connecting' || state === 'disconnecting') {
       toastStore.show('Дождитесь завершения подключения или отключения');
       return;
@@ -629,16 +621,17 @@ export default function Connect() {
       return;
     }
     switchingRef.current = true;
-    tunnelStore.set('disconnecting');
     try {
-      await WailsDisconnect();
-      tunnelStore.set('idle');
-      selectedRef.current = server;
-      setSelected({ ...server });
-      await doConnect(server);
-    } catch (e) {
-      tunnelStore.set('idle');
-      toastStore.show(`Не удалось переключить сервер: ${String(e)}`, 6000);
+      if (!await stopTunnel()) return;
+      const target = serverStore.getAll().find(s => s.id === server.id);
+      if (!target) {
+        toastStore.show('Сервер уже удалён из списка');
+        return;
+      }
+      selectedRef.current = target;
+      serverStore.setLastSelectedId(target.id);
+      setSelected(target);
+      await doConnect(target);
     } finally {
       switchingRef.current = false;
     }
@@ -655,28 +648,18 @@ export default function Connect() {
 
   // Подписку добавляем целиком; повторная загрузка той же ссылки заменяет её серверы
   // (иконки и выбранный сервер сохраняются по имени)
-  const applySubscription = async (sub: backend.Subscription, silent = false) => {
-    const all = serverStore.getAll();
-    const old = all.filter(s => s.subUrl === sub.url);
-    const firstIdx = all.findIndex(s => s.subUrl === sub.url);
-    const others = all.filter(s => s.subUrl !== sub.url);
-    const now = Date.now();
-    const fresh: Server[] = sub.servers.map(x => {
-      const prev = old.find(o => o.name === x.name);
-      return {
-        id: prev?.id ?? crypto.randomUUID(), name: x.name, host: x.host, password: '', icon: prev?.icon ?? 'globe',
-        kind: 'xray', link: x.link, transport: x.transport, group: sub.title, subUrl: sub.url, subUpdated: now,
-      };
-    });
-    const at = firstIdx < 0 ? others.length : Math.min(firstIdx, others.length);
-    await serverStore.save([...others.slice(0, at), ...fresh, ...others.slice(at)]);
+  const applySubscription = async (sub: backend.Subscription, silent = false, refreshOnly = false) => {
+    if (tunnelStore.get() !== 'idle' && selectedRef.current?.subUrl === sub.url) {
+      throw new Error('Перед обновлением подписки отключитесь от её сервера');
+    }
+    const fresh = await serverStore.replaceSubscription(sub, refreshOnly);
     setServers(serverStore.getAll());
     const cur = selectedRef.current;
     if (!silent) {
       if (tunnelStore.get() === 'idle') setSelected(fresh.find(a => a.id === cur?.id) ?? fresh[0] ?? cur);
       toastStore.show(`«${sub.title}»: ${serversCount(fresh.length)}${sub.skipped ? `, пропущено ${sub.skipped} (протокол пока не поддерживается)` : ''}`, 4000);
     } else if (tunnelStore.get() === 'idle' && cur?.subUrl === sub.url) {
-      setSelected(fresh.find(a => a.id === cur.id) ?? cur);
+      setSelected(fresh.find(a => a.id === cur.id) ?? fresh[0]);
     }
   };
   const handleAddSubscription = (sub: backend.Subscription) => applySubscription(sub);
@@ -703,7 +686,7 @@ export default function Connect() {
   const refreshSub = async (url: string, silent = false) => {
     setBusySub(url);
     try {
-      await applySubscription(await FetchSubscription(url), silent);
+      await applySubscription(await FetchSubscription(url), silent, true);
     } catch (e) {
       if (!silent) toastStore.show(`Подписка не обновилась: ${String(e)}`, 5000);
     } finally {
@@ -718,7 +701,11 @@ export default function Connect() {
     for (const url of stale) await refreshSub(url, true);
   };
   // queueMicrotask: состояние меняется уже после эффекта, а не синхронно внутри него
-  useEffect(() => { queueMicrotask(refreshStaleSubs); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => { if (live) void refreshStaleSubs(); });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cancelPings=() => {++pingGeneration.current;void CancelPings();setPinging(false);};
   // Пинг — при открытии списка, если прошлый старше двух минут
@@ -736,46 +723,47 @@ export default function Connect() {
     pingAll();
   };
 
-  // Подписку удаляем целиком, с «Вернуть»
-  const handleDeleteSub = async (g: ServerGroup) => {
-    if (tunnelState !== 'idle' && selected?.subUrl === g.url) {
+  const syncCatalog = () => {
+    const all = serverStore.getAll();
+    setServers(all);
+    setSelected(prev => all.find(s => s.id === prev?.id) ?? all[0] ?? null);
+  };
+
+  const removeWithUndo = async (target: { subUrl: string } | { id: string }, message: string) => {
+    try {
+      const undo = await serverStore.removeWithUndo(target);
+      syncCatalog();
+      toastStore.show(message, 6000, {
+        label: 'Вернуть',
+        run: async () => {
+          try {
+            await undo();
+            syncCatalog();
+          } catch (e) {
+            toastStore.show(`Не удалось восстановить: ${String(e)}`, 5000);
+          }
+        },
+      });
+    } catch (e) {
+      toastStore.show(`Не удалось удалить: ${String(e)}`, 5000);
+    }
+  };
+
+  const handleDeleteSub = (g: ServerGroup) => {
+    if (!g.url) return;
+    if (tunnelStore.get() !== 'idle' && selectedRef.current?.subUrl === g.url) {
       toastStore.show('Сначала отключитесь от сервера этой подписки', 4000);
       return;
     }
-    const before = serverStore.getAll();
-    await serverStore.save(before.filter(s => s.subUrl !== g.url));
-    const all = serverStore.getAll();
-    setServers(all);
-    if (selected?.subUrl === g.url) setSelected(all[0] ?? null);
-    toastStore.show(`Подписка «${g.title}» удалена`, 6000, {
-      label: 'Вернуть',
-      run: async () => {
-        if (serverStore.getAll().some(s => s.subUrl === g.url)) return;
-        await serverStore.save(before);
-        setServers(serverStore.getAll());
-      },
-    });
+    return removeWithUndo({ subUrl: g.url }, `Подписка «${g.title}» удалена`);
   };
 
-  // Сервер подписки удаляем сразу, с «Вернуть»
-  const handleRemoveXray = async (server: Server) => {
-    const before = serverStore.getAll();
+  const handleRemoveXray = (server: Server) => {
     if (tunnelStore.get() !== 'idle' && selectedRef.current?.id === server.id) {
       toastStore.show('Сначала отключитесь от этого сервера');
       return;
     }
-    const idx = before.findIndex(s => s.id === server.id);
-    await handleDelete(server.id);
-    toastStore.show(`Удалён: ${server.name}`, 5000, {
-      label: 'Вернуть',
-      run: async () => {
-        const cur = serverStore.getAll();
-        if (cur.some(s => s.id === server.id)) return;
-        cur.splice(Math.min(idx, cur.length), 0, server);
-        await serverStore.save(cur);
-        setServers(serverStore.getAll());
-      },
-    });
+    return removeWithUndo({ id: server.id }, `Удалён: ${server.name}`);
   };
 
   const handleSave = async (server: Server) => {
@@ -794,10 +782,31 @@ export default function Connect() {
 
   const [iconMenu, setIconMenu] = useState<{ server: Server; x: number; y: number } | null>(null);
 
+  useEffect(() => {
+    if (!listOpen && !iconMenu) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (iconMenu) setIconMenu(null);
+      else setListOpen(false);
+    };
+    const outside = (event: PointerEvent) => {
+      if (!iconMenu && event.target instanceof Element && !event.target.closest('.status-bar, dialog')) setListOpen(false);
+    };
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [listOpen, iconMenu]);
+
   const handleIconClick = (e: React.MouseEvent, server: Server) => {
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setIconMenu({ server, x: rect.left, y: rect.top });
+    const height = Math.ceil(SERVER_ICONS.length / 6) * 40 + 14;
+    const above = rect.top - height - 8;
+    const below = Math.min(rect.bottom + 8, window.innerHeight - height - 12);
+    setIconMenu({ server, x: rect.left, y: above >= 12 ? above : Math.max(12, below) });
   };
 
   const handlePickIcon = async (key: string) => {
@@ -812,7 +821,7 @@ export default function Connect() {
 
   return (
     <>
-      <main className="main">
+      <main className={selected ? 'main' : 'main main--empty'}>
         <button type="button" className="btn-add" onClick={openAdd} aria-label="Добавить сервер">
           <IconPlus stroke={2} size={22} />
         </button>
@@ -824,9 +833,9 @@ export default function Connect() {
             selected={selected}
             onTunnel={handleTunnel}
           />
-          <div role="status" className={`status-chip${title === 'Подключено' ? ' status-chip--connected' : ''}${shownState === 'connecting' || shownState === 'disconnecting' ? ` status-chip--${shownState}` : ''}`}>
-            <span className={`status-dot status-dot--${shownState === 'connected' && title !== 'Подключено' ? 'idle' : shownState}`} />
-            {!selected ? 'Нет серверов' : title}
+          <div role="status" className={`status-chip status-chip--${chipState}`}>
+            <span className={`status-dot status-dot--${chipState}`} />
+            {!selected && tunnelState === 'idle' ? 'Нет серверов' : title}
           </div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -843,7 +852,9 @@ export default function Connect() {
           </AnimatePresence>
           <div className="hero-sub">
             {!selected ? <button className="empty-server-action" onClick={openAdd}>Добавить сервер или подписку</button>
+              : dnsWarning ? 'Проверьте исключения и DNS активной сети. Запросы могут идти напрямую.'
               : recoveryFailed ? 'Откройте «Исключения из туннеля» и проверьте маршрут нужного адреса'
+              : tunnelState === 'unknown' ? 'Нажмите кнопку ещё раз, чтобы повторить отключение'
               : tunnelState === 'idle' ? 'Нажмите кнопку подключения'
               : health && tunnelState === 'connected' ? <span className="hero-stage">{health}</span>
               : degraded && tunnelState === 'connected' && selected.kind !== 'xray' ? <span className="hero-stage">Нет связи с серверами ВК · маршрут не подтверждён</span>
@@ -851,27 +862,35 @@ export default function Connect() {
               : tunnelState === 'connected' && !recentTraffic ? 'Пока нет свежих данных о входящем трафике'
               : selected.kind === 'xray' ? (selected.group || 'VLESS') : 'VK TURN · звонки ВК'}
           </div>
-          <button className="direct-summary" onClick={() => setRulesOpen(true)}>{summary}{(tunnelState !== 'idle' || ruleState.startsWith('Ошибка')) && ruleState && ' · '+(ruleState.startsWith('Ошибка') ? 'Ошибка · подробнее' : ruleState.startsWith('Нет IPv4') ? 'Часть правил не применена' : ruleState)}</button>
-          <div aria-hidden={tunnelState !== 'connected'} className={`hero-stats${tunnelState === 'connected' ? ' hero-stats--on' : ''}`}>
+          <button type="button" className="direct-summary" onClick={() => setRulesOpen(true)}>
+            {summary}{ruleLabel && ` · ${ruleLabel}`}
+          </button>
+          <div hidden={!selected} aria-hidden={tunnelState !== 'connected'} className={`hero-stats${tunnelState === 'connected' ? ' hero-stats--on' : ''}`}>
             <StatsCard stats={stats} active={tunnelState === 'connected'} transport={selected?.kind === 'xray' ? selected.transport : undefined} />
           </div>
         </div>
 
-        <ServerSelector
+        {servers.length > 0 && <ServerSelector
           servers={servers}
           selected={selected}
           listOpen={listOpen}
           onToggleList={() => setListOpen(o => !o)}
           onSelect={handleSelect}
           onIconClick={handleIconClick}
-          onEdit={(s) => setEditServer(s)}
+          onEdit={s => {
+            if (tunnelStore.get() !== 'idle' && selectedRef.current?.id === s.id) {
+              toastStore.show('Перед редактированием отключитесь от этого сервера');
+              return;
+            }
+            setEditServer(s);
+          }}
           onRemove={handleRemoveXray}
           pings={pings}
           pinging={pinging}
           busySub={busySub}
           onRefreshSub={handleRefreshSub}
           onDeleteSub={handleDeleteSub}
-        />
+        />}
 
         {rulesOpen && <Excludes onClose={() => setRulesOpen(false)} />}
         {addServerOpen && <AddServer onClose={() => setAddServerOpen(false)} onAdd={handleAdd} onAddSubscription={handleAddSubscription} />}

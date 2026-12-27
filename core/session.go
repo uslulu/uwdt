@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"strings"
 	"sync"
@@ -172,9 +171,9 @@ func RunSession(
 	defer turnConn.Close()
 
 	if tp.TCPTransport {
-		log.Printf("[СЕССИЯ #%d] TURN TCP (%s)", sessionID, turnAddr)
+		diagnosticf("[СЕССИЯ #%d] TURN TCP", sessionID)
 	} else {
-		log.Printf("[СЕССИЯ #%d] TURN UDP (%s)", sessionID, turnAddr)
+		diagnosticf("[СЕССИЯ #%d] TURN UDP", sessionID)
 	}
 
 	var addrFamily turn.RequestedAddressFamily
@@ -270,7 +269,7 @@ func RunSession(
 
 	getStreamCache(cacheStreamID).errorCount.Store(0)
 
-	log.Printf("[СЕССИЯ #%d] Relay: %s; peer: %s", sessionID, relay.LocalAddr(), peer)
+	diagnosticf("[СЕССИЯ #%d] Relay: OK", sessionID)
 
 	// Establish and verify the TURN permission before DTLS starts. Otherwise a
 	// failure is hidden inside the relay-writing goroutine and looks like a DTLS
@@ -282,7 +281,7 @@ func RunSession(
 			Err:     fmt.Errorf("TURN CreatePermission для %s: %w", peer, err),
 		}
 	}
-	log.Printf("[СЕССИЯ #%d] TURN permission OK для %s", sessionID, peer)
+	diagnosticf("[СЕССИЯ #%d] TURN permission OK", sessionID)
 
 	pipeA, pipeB := connutil.AsyncPacketPipe()
 
@@ -361,7 +360,7 @@ func RunSession(
 		logInvalid := func(reason any, n int) {
 			invalid++
 			if invalid == 1 || invalid%256 == 0 {
-				log.Printf("[СЕССИЯ #%d] OBFS unwrap: %v (n=%d, всего %d)", sessionID, reason, n, invalid)
+				diagnosticf("[СЕССИЯ #%d] OBFS unwrap: %v (n=%d, всего %d)", sessionID, reason, n, invalid)
 			}
 		}
 
@@ -371,7 +370,7 @@ func RunSession(
 				return
 			}
 			if firstWireRead.CompareAndSwap(false, true) {
-				log.Printf("[СЕССИЯ #%d] Первый пакет получен через TURN от %s (%d байт)", sessionID, peer, n)
+				diagnosticf("[СЕССИЯ #%d] Первый пакет получен через TURN (%d байт)", sessionID, n)
 			}
 			payload := buf[:n]
 			if useWrap {
@@ -409,7 +408,7 @@ func RunSession(
 					var wrapErr error
 					wrapped, wrapErr = obfsSealPacket(packetAEAD, out, obfsCfg, obfsWriteState, wrapped)
 					if wrapErr != nil {
-						log.Printf("[СЕССИЯ #%d] OBFS wrap: %v", sessionID, wrapErr)
+						diagnosticf("[СЕССИЯ #%d] OBFS wrap: %v", sessionID, wrapErr)
 						return
 					}
 					out = wrapped
@@ -417,11 +416,11 @@ func RunSession(
 			}
 			written, writeErr := relay.WriteTo(out, peer)
 			if writeErr != nil {
-				log.Printf("[СЕССИЯ #%d] TURN relay WriteTo %s: %v", sessionID, peer, writeErr)
+				diagnosticf("[СЕССИЯ #%d] TURN relay WriteTo: %v", sessionID, writeErr)
 				return
 			}
 			if firstWrite {
-				log.Printf("[СЕССИЯ #%d] Первый пакет отправлен через TURN к %s (%d/%d байт)", sessionID, peer, written, len(out))
+				diagnosticf("[СЕССИЯ #%d] Первый пакет отправлен через TURN (%d/%d байт)", sessionID, written, len(out))
 				firstWrite = false
 			}
 		}
@@ -469,7 +468,7 @@ func RunSession(
 	defer dtlsConn.Close()
 
 	hctx, hcancel := context.WithTimeout(sessCtx, 20*time.Second)
-	log.Printf("[ВОРКЕР #%d] [DTLS] Рукопожатие (Handshake)...", sessionID)
+	diagnosticf("[ВОРКЕР #%d] [DTLS] Рукопожатие (Handshake)...", sessionID)
 	err = dtlsConn.HandshakeContext(hctx)
 	hcancel()
 	<-handshakeSem
@@ -501,7 +500,7 @@ func RunSession(
 			Err:     fmt.Errorf("DTLS хендшейк: %w", err),
 		}
 	}
-	log.Printf("[ВОРКЕР #%d] [DTLS] Соединение установлено ✓", sessionID)
+	diagnosticf("[ВОРКЕР #%d] [DTLS] Соединение установлено ✓", sessionID)
 
 	stats.ActiveConnections.Add(1)
 	defer stats.ActiveConnections.Add(-1)
@@ -517,22 +516,22 @@ func RunSession(
 					Err:     confErr,
 				}
 			}
-			log.Printf("[ВОРКЕР #%d] Ошибка конфига: %v", sessionID, confErr)
+			diagnosticf("[ВОРКЕР #%d] Ошибка конфига: %v", sessionID, confErr)
 		} else if conf != "" {
 			select {
 			case configCh <- conf:
 				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] Конфиг получен", sessionID)
+				diagnosticf("[ВОРКЕР #%d] Конфиг получен", sessionID)
 			default:
 				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] Конфиг уже был доставлен другим воркером", sessionID)
+				diagnosticf("[ВОРКЕР #%d] Конфиг уже был доставлен другим воркером", sessionID)
 			}
 		} else {
-			log.Printf("[ВОРКЕР #%d] Сервер ещё не выдал WireGuard-конфиг, повторим позже", sessionID)
+			diagnosticf("[ВОРКЕР #%d] Сервер ещё не выдал WireGuard-конфиг, повторим позже", sessionID)
 		}
 	} else {
 		if authErr := SendAuth(dtlsConn, deviceID, password); authErr != nil {
-			log.Printf("[ВОРКЕР #%d] Ошибка авторизации: %v", sessionID, authErr)
+			diagnosticf("[ВОРКЕР #%d] Ошибка авторизации: %v", sessionID, authErr)
 		}
 	}
 
@@ -586,7 +585,7 @@ func RunSession(
 				_, writeErr := dtlsConn.Write(pkt)
 				putPktBuf(pkt)
 				if writeErr != nil {
-					log.Printf("[ВОРКЕР #%d] Ошибка Writer: %v", sessionID, writeErr)
+					diagnosticf("[ВОРКЕР #%d] Ошибка Writer: %v", sessionID, writeErr)
 					return
 				}
 			}
@@ -608,7 +607,7 @@ func RunSession(
 				if ne, ok := readErr.(net.Error); ok && ne.Timeout() {
 					continue
 				}
-				log.Printf("[ВОРКЕР #%d] [RECONNECT] Reader завершён: %v", sessionID, readErr)
+				diagnosticf("[ВОРКЕР #%d] [RECONNECT] Reader завершён: %v", sessionID, readErr)
 				return
 			}
 
@@ -633,6 +632,6 @@ func RunSession(
 	sessionWg.Wait()
 	_ = pipeA.Close()
 	_ = pipeB.Close()
-	log.Printf("[СЕССИЯ #%d] Завершена", sessionID)
+	diagnosticf("[СЕССИЯ #%d] Завершена", sessionID)
 	return configDelivered, nil
 }

@@ -62,8 +62,8 @@ func NormalizeExclude(raw string) (kind, value string, err error) {
 	v = strings.TrimSuffix(v, ".")
 
 	if strings.Contains(v, "/") {
-		ip, ipnet, perr := net.ParseCIDR(v)
-		if perr != nil || ip.To4() == nil {
+		_, ipnet, perr := net.ParseCIDR(v)
+		if perr != nil || len(ipnet.Mask) != net.IPv4len {
 			return "", "", fmt.Errorf("неверная подсеть: %s", raw)
 		}
 		ones, _ := ipnet.Mask.Size()
@@ -303,7 +303,7 @@ func resolveDomains(ctx context.Context, domains []string, logf wgLogFunc, fast 
 				if old := cached[d]; len(old) > 0 {
 					out[d] = old // DNS молчит — держим прошлые адреса
 				}
-				logOnce(logf, "dns:"+d, fmt.Sprintf("Исключение %s: DNS не ответил, использую прошлые адреса (%d)", d, len(cached[d])))
+				logOnce(logf, "dns:"+d, fmt.Sprintf("DNS исключения не ответил, использую прошлые адреса (%d)", len(cached[d])))
 				return
 			}
 			// Копим адреса: у крупных сервисов они чередуются, и замена набора

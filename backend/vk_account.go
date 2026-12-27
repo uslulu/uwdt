@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 
 	"github.com/zalando/go-keyring"
@@ -45,13 +46,23 @@ func (a *App) LoginVKAccount() error {
 	if err != nil {
 		return err
 	}
+	return saveVKAccountSession(session)
+}
+
+func saveVKAccountSession(session string) error {
 	values, valid := strings.CutPrefix(session, "remixsid=")
 	sid, token, paired := strings.Cut(values, "; p=")
-	if !valid || !paired || sid == "" || token == "" || strings.ContainsAny(sid+token, "; \t\r\n") {
+	// go-keyring on macOS starts security before checking its 4096-byte
+	// command limit. Reserve room for base64 expansion and command arguments.
+	if (runtime.GOOS == "darwin" && len(session) > 2900) || !valid || !paired || sid == "" || token == "" || strings.ContainsAny(sid+token, "; \t\r\n") {
 		return errors.New("вход в VK не завершён")
 	}
 	if err := keyring.Set(vkAccountService, vkAccountUser, session); err != nil {
 		return errors.New("не удалось сохранить сессию VK в системном хранилище")
+	}
+	stored, err := keyring.Get(vkAccountService, vkAccountUser)
+	if err != nil || stored != session {
+		return errors.New("не удалось подтвердить сохранение сессии VK")
 	}
 	return nil
 }

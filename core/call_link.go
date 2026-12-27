@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"log"
 	"sync"
 	"time"
 )
@@ -38,7 +37,7 @@ func (s *callSlot) credentials(ctx context.Context, stream int, lookup credentia
 		return "", "", nil, err
 	}
 	s.nextRotation = time.Now().Add(time.Minute)
-	log.Print("[VK] Три ошибки получения данных TURN подряд. Создаём новую ссылку VK WorkSpace")
+	diagnosticf("[VK] Три ошибки получения данных TURN подряд. Создаём новую ссылку VK WorkSpace")
 	link, err := create(ctx)
 	if ctx.Err() != nil {
 		return "", "", nil, ctx.Err()
@@ -48,7 +47,7 @@ func (s *callSlot) credentials(ctx context.Context, stream int, lookup credentia
 	}
 	s.link = link
 	s.failures = 0
-	log.Print("[VK] Ссылка заменена для текущего подключения")
+	diagnosticf("[VK] Ссылка заменена для текущего подключения")
 	u, p, urls, err = lookup(ctx, link, stream)
 	if err != nil && ctx.Err() == nil {
 		s.failures++

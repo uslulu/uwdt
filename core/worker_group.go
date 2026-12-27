@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"log"
 	"net"
 	"strings"
 	"sync"
@@ -111,7 +110,7 @@ func WorkerGroup(
 	}
 
 	slot := &tp.calls[hashIndex%len(tp.calls)]
-	log.Printf("[ГРУППА #%d] Запрос данных TURN", groupID)
+	diagnosticf("[ГРУППА #%d] Запрос кредов TURN", groupID)
 
 	credStreamID := groupID * 100
 
@@ -137,7 +136,7 @@ func WorkerGroup(
 		if err := fetchCreds(); err == nil {
 			break
 		} else {
-			log.Printf("[ГРУППА #%d] Ошибка кредов (попытка %d): %v", groupID, attempt, err)
+			diagnosticf("[ГРУППА #%d] Ошибка кредов (попытка %d): %v", groupID, attempt, err)
 		}
 		select {
 		case <-time.After(5 * time.Second):
@@ -148,7 +147,7 @@ func WorkerGroup(
 	}
 
 	credsMu.RLock()
-	log.Printf("[ГРУППА #%d] Креды OK, TURN: %v, %d воркеров", groupID, curURLs, len(workerIDs))
+	diagnosticf("[ГРУППА #%d] Креды OK, TURN: %d, %d воркеров", groupID, len(curURLs), len(workerIDs))
 	credsMu.RUnlock()
 
 	// Отправляем TURN IP для exclude routes (только первая группа)
@@ -248,7 +247,7 @@ func WorkerGroup(
 				credsMu.RUnlock()
 
 				if len(urls) == 0 {
-					log.Printf("[ВОРКЕР #%d] Нет TURN-адресов в кредах", wid)
+					diagnosticf("[ВОРКЕР #%d] Нет TURN-адресов в кредах", wid)
 					select {
 					case <-time.After(5 * time.Second):
 					case <-ctx.Done():
@@ -260,7 +259,7 @@ func WorkerGroup(
 				// failed relay instead of converging on urls[0].
 				turnAddr, ok := selectTurnURL(urls, wid, relayOffset, GlobalBlacklist.IsBanned)
 				if !ok {
-					log.Printf("[ВОРКЕР #%d] Все TURN-адреса забанены (всего %d), спим %v",
+					diagnosticf("[ВОРКЕР #%d] Все TURN-адреса забанены (всего %d), спим %v",
 						wid, len(urls), sleepWhenAllBanned)
 					select {
 					case <-time.After(sleepWhenAllBanned):
@@ -305,8 +304,8 @@ func WorkerGroup(
 						return
 					}
 
-					log.Printf("[ВОРКЕР #%d] [FAILOVER] Сбой сессии: %v (адрес=%s, тип=%s)",
-						wid, sessErr.Err, sessErr.Address, sessErr.Type)
+					diagnosticf("[ВОРКЕР #%d] [FAILOVER] Сбой сессии: %v (тип=%s)",
+						wid, sessErr.Err, sessErr.Type)
 
 					switch sessErr.Type {
 
@@ -314,7 +313,7 @@ func WorkerGroup(
 						// Адрес мёртв — баним и пробуем следующий
 						if sessErr.Address != "" {
 							GlobalBlacklist.Ban(sessErr.Address)
-							log.Printf("[ВОРКЕР #%d] TURN-адрес %s забанен на 5 минут", wid, sessErr.Address)
+							diagnosticf("[ВОРКЕР #%d] TURN-адрес забанен на 5 минут", wid)
 						}
 						relayOffset++
 						addressAttempts = 0
@@ -330,8 +329,8 @@ func WorkerGroup(
 						// DTLS-таймаут — пробуем сменить обфускацию.
 						// Режим пер-воркерский: глобальная перезапись tp.ObfsMode
 						// была гонкой и меняла режим у всех живых сессий
-						log.Printf("[ВОРКЕР #%d] WRAP_TIMEOUT на адресе %s, пробуем сменить обфускацию",
-							wid, sessErr.Address)
+						diagnosticf("[ВОРКЕР #%d] WRAP_TIMEOUT, пробуем сменить обфускацию",
+							wid)
 
 						// Меняем режим обфускации
 						if workerObfsMode == "audio" {
@@ -339,7 +338,7 @@ func WorkerGroup(
 						} else {
 							workerObfsMode = "audio"
 						}
-						log.Printf("[ВОРКЕР #%d] Режим обфускации изменён на %s", wid, workerObfsMode)
+						diagnosticf("[ВОРКЕР #%d] Режим обфускации изменён", wid)
 
 						// Увеличиваем счётчик попыток на этом адресе
 						addressAttempts++
@@ -348,8 +347,8 @@ func WorkerGroup(
 						if addressAttempts >= maxAttemptsPerAddress {
 							if sessErr.Address != "" {
 								GlobalBlacklist.Ban(sessErr.Address)
-								log.Printf("[ВОРКЕР #%d] TURN-адрес %s забанен после %d попыток",
-									wid, sessErr.Address, addressAttempts)
+								diagnosticf("[ВОРКЕР #%d] TURN-адрес забанен после %d попыток",
+									wid, addressAttempts)
 							}
 							addressAttempts = 0
 							relayOffset++
@@ -363,7 +362,7 @@ func WorkerGroup(
 					case SessionErrorAuth:
 						// Креды протухли (401) — обновляем и продолжаем.
 						// Обновляет только один воркер: остальные увидят новый credGen
-						log.Printf("[ВОРКЕР #%d] Ошибка авторизации TURN, обновляю креды", wid)
+						diagnosticf("[ВОРКЕР #%d] Ошибка авторизации TURN, обновляю креды", wid)
 						refreshMu.Lock()
 						credsMu.RLock()
 						currentGen := credGen
@@ -373,9 +372,9 @@ func WorkerGroup(
 								credsMu.Lock()
 								credGen++
 								credsMu.Unlock()
-								log.Printf("[ВОРКЕР #%d] Креды обновлены", wid)
+								diagnosticf("[ВОРКЕР #%d] Креды обновлены", wid)
 							} else {
-								log.Printf("[ВОРКЕР #%d] Не удалось обновить креды: %v", wid, err)
+								diagnosticf("[ВОРКЕР #%d] Не удалось обновить креды: %v", wid, err)
 							}
 						}
 						refreshMu.Unlock()
@@ -397,12 +396,12 @@ func WorkerGroup(
 
 					case SessionErrorFatal:
 						// Фатальная ошибка — выходим
-						log.Printf("[ВОРКЕР #%d] Фатальная ошибка: %v", wid, sessErr.Err)
+						diagnosticf("[ВОРКЕР #%d] Фатальная ошибка: %v", wid, sessErr.Err)
 						return
 
 					default:
 						// Неизвестный тип ошибки — спим и пробуем заново
-						log.Printf("[ВОРКЕР #%d] Неизвестная ошибка: %v", wid, sessErr)
+						diagnosticf("[ВОРКЕР #%d] Неизвестная ошибка: %v", wid, sessErr)
 						select {
 						case <-time.After(5 * time.Second):
 						case <-ctx.Done():
@@ -427,7 +426,7 @@ func WorkerGroup(
 	signalSpawnOnce()
 
 	wg.Wait()
-	log.Printf("[ГРУППА #%d] Все воркеры группы завершились.", groupID)
+	diagnosticf("[ГРУППА #%d] Все воркеры группы завершились.", groupID)
 }
 
 func shouldRaceForConfig(enabled bool, workerIndex int, configSent int32) bool {

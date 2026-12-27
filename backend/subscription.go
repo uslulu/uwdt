@@ -41,23 +41,30 @@ func FetchSubscription(rawURL string) (*Subscription, error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, fmt.Errorf("нужна ссылка https://… на подписку")
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: subscriptionRedirect}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("некорректный адрес подписки")
 	}
 	req.Header.Set("User-Agent", "UWDT/"+Version)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("подписка не скачалась: %w", err)
+		if e, ok := err.(*url.Error); ok && e.Timeout() {
+			return nil, fmt.Errorf("истекло время загрузки подписки")
+		}
+		return nil, fmt.Errorf("подписка не скачалась, проверьте сеть и адрес подписки")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("сервер подписки ответил %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	const maxBody = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if len(body) > maxBody {
+		return nil, fmt.Errorf("подписка превышает 4 МиБ")
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ошибка чтения подписки")
 	}
 	sub := ParseSubscription(string(body))
 	sub.URL = u.String()
@@ -166,4 +173,16 @@ func (v *VLESS) Server() SubServer {
 func (v *VLESS) raw() string {
 	u := url.URL{Scheme: "vless", User: url.User(v.ID), Host: net2str(v.Host, v.Port), RawQuery: v.Params.Encode(), Fragment: v.Name}
 	return u.String()
+}
+
+// A subscription path or query may itself be a bearer credential.
+func subscriptionRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("слишком много перенаправлений")
+	}
+	if len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return fmt.Errorf("небезопасное перенаправление")
+	}
+	req.Header.Del("Referer")
+	return nil
 }

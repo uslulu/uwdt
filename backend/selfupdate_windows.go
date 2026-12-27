@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -34,19 +35,25 @@ func installUpdate(zipPath string) (func() error, error) {
 		return nil, fmt.Errorf("в архиве нет exe")
 	}
 
-	newPath := exe + ".new"
+	if entry.UncompressedSize64 == 0 || entry.UncompressedSize64 > maxUpdateSize || !entry.Mode().IsRegular() {
+		return nil, fmt.Errorf("некорректный файл приложения")
+	}
 	src, err := entry.Open()
 	if err != nil {
 		return nil, err
 	}
-	dst, err := os.Create(newPath)
+	dst, err := os.CreateTemp(filepath.Dir(exe), ".uwdt-*.exe")
 	if err != nil {
 		src.Close()
 		return nil, fmt.Errorf("нет прав записать рядом с %s: %w", exe, err)
 	}
-	_, err = io.Copy(dst, io.LimitReader(src, maxUpdateSize))
+	newPath := dst.Name()
+	defer os.Remove(newPath)
+	_, err = io.Copy(dst, io.LimitReader(src, maxUpdateSize+1))
 	src.Close()
-	dst.Close()
+	if closeErr := dst.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		os.Remove(newPath)
 		return nil, err

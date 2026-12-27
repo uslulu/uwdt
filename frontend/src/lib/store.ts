@@ -1,3 +1,4 @@
+import type { backend } from '../../wailsjs/go/models';
 import { LoadCatalog, SaveCatalog, ListProfiles } from '../../wailsjs/go/backend/App';
 import type { Server, AppSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -63,9 +64,59 @@ export async function loadServers() {
     catalog = merged;localStorage.removeItem(SERVERS_KEY);
   }
 }
+// Capture only the removed rows. Undo runs in the same queue as other edits.
+async function removeWithUndo(target: { subUrl: string } | { id: string }) {
+  const matches = (s: Server) => 'subUrl' in target ? s.subUrl === target.subUrl : s.id === target.id;
+  const removed: { server: Server; index: number }[] = [];
+  await mutate(all => all.filter((server, index) => {
+    if (!matches(server)) return true;
+    removed.push({ server, index });
+    return false;
+  }));
+  return () => mutate(current => {
+    if (current.some(matches)) return current;
+    const ids = new Set(current.map(s => s.id));
+    const restored = [...current];
+    for (const { server, index } of removed) {
+      if (!ids.has(server.id)) restored.splice(index, 0, server);
+    }
+    return restored;
+  });
+}
+
+// Merge inside the writer queue so a slow download can't erase parallel edits.
+async function replaceSubscription(sub: Pick<backend.Subscription, 'url' | 'title' | 'servers'>, refreshOnly = false) {
+  let fresh: Server[] = [];
+  await mutate(current => {
+    const first = current.findIndex(s => s.subUrl === sub.url);
+    if (refreshOnly && first < 0) throw new Error('Подписка уже удалена');
+    if (!sub.url || !sub.servers?.length) throw new Error('В подписке нет серверов');
+    const previous = new Map<string, Server[]>();
+    for (const server of current) {
+      if (server.subUrl !== sub.url) continue;
+      const group = previous.get(server.name) ?? [];
+      group.push(server);
+      previous.set(server.name, group);
+    }
+    const now = Date.now();
+    fresh = sub.servers.map(x => {
+      const prev = previous.get(x.name)?.shift();
+      return {
+        id: prev?.id ?? crypto.randomUUID(), name: x.name, host: x.host, password: '', icon: prev?.icon ?? 'globe',
+        kind: 'xray', link: x.link, transport: x.transport, group: sub.title, subUrl: sub.url, subUpdated: now,
+      };
+    });
+    const others = current.filter(s => s.subUrl !== sub.url);
+    const at = first < 0 ? others.length : first;
+    return [...others.slice(0, at), ...fresh, ...others.slice(at)];
+  });
+  return fresh;
+}
+
 export const serverStore = {
+  removeWithUndo,
   getAll: (): Server[] => catalog.map(s => ({...s})),
-  save: (servers: Server[]) => mutate(() => servers),
+  replaceSubscription,
   add: async (server: Omit<Server, 'id'>): Promise<Server> => {
     const s: Server = { ...server, id: crypto.randomUUID() };
     await mutate(all => [...all,s]);

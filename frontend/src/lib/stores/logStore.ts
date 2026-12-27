@@ -14,6 +14,9 @@ let seq = 0;
 let entries: LogEntry[] = [];
 const listeners = new Set<Listener>();
 const MAX_ENTRIES = 500;
+const timeFormatter = new Intl.DateTimeFormat('ru-RU', {
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
 
 function notify() {
   listeners.forEach(fn => fn([...entries]));
@@ -33,7 +36,7 @@ export const logStore = {
   },
 
   push: (level: LogLevel, message: string) => {
-    const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const time = timeFormatter.format(Date.now());
 
     if (level === 'ERROR') {
       entries = [...entries, { id: seq++, level, message, time, count: 1 }];

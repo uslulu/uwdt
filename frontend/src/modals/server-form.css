@@ -103,6 +103,27 @@
 .sf-actions .ui-btn { flex: 1; padding: 12px; }
 
 dialog.sf-dialog { margin: auto; color: var(--text); }
-.sf-dialog::backdrop { background: var(--overlay-bg); backdrop-filter: blur(6px); }
+.sf-dialog::backdrop { background: var(--overlay-bg); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .sf-form label { font-size: 14px; font-weight: 500; }
-.sf-error { color: var(--err); font-size: 14px; overflow-wrap: anywhere; }
+.sf-error { color: var(--err); font-size: 13px; line-height: 18px; max-height: 72px; overflow-y: auto; overflow-wrap: anywhere; }
+
+@media (max-height: 630px) {
+  dialog.sf-dialog {
+    max-height: calc(100vh - 32px);
+    padding-block: 16px;
+  }
+  .sf-dialog .ui-modal-head { margin-bottom: 10px; }
+  .sf-form { gap: 8px; }
+  .sf-form .ui-input, .sf-hash-btn { padding-block: 8px; }
+  .sf-slider-wrap { padding-block: 2px 8px; }
+  .sf-slider-label { margin-bottom: 4px; }
+}
+
+.sf-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.sf-row > .sf-field:not(.sf-port) { flex: 1; }
+.sf-description { font-size: 14px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
+.sf-delete { color: var(--err); }
+.sf-delete:hover:not(:disabled) { background: var(--err-dim); }
+.sf-link { display: flex; align-items: center; gap: 10px; color: var(--text-3); }
+.sf-link .ui-input { min-width: 0; }
+.sf-link-number { width: 18px; text-align: center; font-variant-numeric: tabular-nums; }

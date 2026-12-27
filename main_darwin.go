@@ -24,6 +24,13 @@ import (
 var assets embed.FS
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--recover-dns" {
+		if err := backend.RecoverDNSDarwin(); err != nil {
+			println(err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	// Привилегированный режим настройки туннеля (запускается от root через osascript).
 	// Перехватываем до инициализации GUI.
 	if len(os.Args) > 1 && os.Args[1] == "--wg-helper" {

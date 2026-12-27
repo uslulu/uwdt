@@ -3,9 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
-	"log"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,22 +168,12 @@ func (c *Core) Start() (<-chan Event, error) {
 }
 
 func (c *Core) start() error {
-	// Если start() упадёт до запуска success-горутины (валидация, resolve,
-	// listen) — глобальный логгер останется направленным на брошенное ядро,
-	// чей events-канал никто не читает, и все последующие log.Printf
-	// будут молча пропадать. Возвращаем stderr на любом error-пути.
 	startFailed := true
 	defer func() {
 		if startFailed {
 			releaseActiveCore(c)
-			log.SetOutput(os.Stderr)
 		}
 	}()
-
-	// Все log.Printf → в канал событий (с фильтрацией)
-	// Без таймстемпа — UI добавляет своё время
-	log.SetFlags(0)
-	log.SetOutput(&logWriter{core: c})
 
 	// Устанавливаем activeCore для доступа из session/vk_auth
 	setActiveCore(c)
@@ -254,7 +242,7 @@ func (c *Core) start() error {
 		if err == nil {
 			break
 		}
-		log.Printf("[ЯДРО] Порт %s занят, жду... (%d/5)", actualListenAddr, i+1)
+		diagnosticf("[ЯДРО] Порт занят, жду... (%d/5)", i+1)
 		time.Sleep(1 * time.Second)
 	}
 	if err != nil {
@@ -321,12 +309,11 @@ func (c *Core) start() error {
 	// Старт
 	c.emit(Event{Type: EventState, Status: "connecting"})
 
-	startFailed = false // дальнейшая уборка логгера — на success-горутине
+	startFailed = false // освобождение activeCore — на success-горутине
 
 	go func() {
 		defer func() { c.eventMu.Lock(); c.eventsClosed = true; close(c.events); c.eventMu.Unlock() }()
 		defer releaseActiveCore(c)
-		defer log.SetOutput(os.Stderr) // восстанавливаем лог в stderr
 		defer disp.Shutdown()
 		defer cancel()
 
@@ -393,7 +380,7 @@ func (c *Core) start() error {
 
 		wg.Wait()
 		close(configCh)
-		log.Println("[ЯДРО] Все воркеры завершены")
+		diagnosticf("[ЯДРО] Все воркеры завершены")
 	}()
 
 	return nil
@@ -538,24 +525,14 @@ func getVKAuthMode() string {
 }
 
 // ═══════════════════════════════════════════════════
-// LOG WRITER — перенаправляет log.Printf в канал событий с фильтрацией
-// Файловая запись — в Store (через Bridge)
-
-type logWriter struct {
-	core *Core
-}
-
-func (lw *logWriter) Write(p []byte) (int, error) {
-	msg := strings.TrimRight(string(p), "\n")
-	if msg == "" {
-		return len(p), nil
-	}
+// Session logs use only the core diagnostic channel.
+func (c *Core) logDiagnostic(msg string) {
 	level := classifyLevel(msg)
 
 	// ВСЕ ошибки — показываем
 	if level == "ERROR" {
-		lw.core.emit(Event{Type: EventLog, Level: level, Message: msg})
-		return len(p), nil
+		c.emit(Event{Type: EventLog, Level: level, Message: msg})
+		return
 	}
 
 	// === ПОКАЗЫВАЕМ В UI ===
@@ -566,13 +543,12 @@ func (lw *logWriter) Write(p []byte) (int, error) {
 		strings.Contains(msg, "[READY]") || strings.Contains(msg, "[WG]") ||
 		strings.Contains(msg, "Туннель активен") || strings.Contains(msg, "Туннель готов") ||
 		strings.Contains(msg, "[STATS]") || strings.Contains(msg, "[ЯДРО]") {
-		lw.core.emit(Event{Type: EventLog, Level: level, Message: msg})
-		return len(p), nil
+		c.emit(Event{Type: EventLog, Level: level, Message: msg})
+		return
 	}
 
 	// === ПРОПУСКАЕМ ДЛЯ UI (но Bridge пишет в файл) ===
-	lw.core.emit(Event{Type: EventLog, Level: "SKIP", Message: msg})
-	return len(p), nil
+	c.emit(Event{Type: EventLog, Level: "SKIP", Message: msg})
 }
 
 func classifyLevel(msg string) string {

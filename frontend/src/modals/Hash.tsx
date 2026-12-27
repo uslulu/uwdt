@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { IconHash, IconX } from '@tabler/icons-react';
 import { CreateWorkspaceCall } from '../../wailsjs/go/backend/App';
 import FormDialog from '../components/FormDialog';
@@ -25,12 +25,15 @@ export default function Hash({ hashes, onClose, onSave }: Props) {
   const [values, setValues] = useState<[string, string, string, string]>([...hashes] as [string, string, string, string]);
 
   const [error, setError] = useState('');
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const [invalid, setInvalid] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const freeSlot = values.findIndex(v => !v.trim());
   const set = (i: number, v: string) => {
     const next = [...values] as [string, string, string, string];
     next[i] = v;
     setError('');
+    setInvalid(null);
     setValues(next);
   };
 
@@ -38,6 +41,7 @@ export default function Hash({ hashes, onClose, onSave }: Props) {
     if (freeSlot < 0 || creating) return;
     setCreating(true);
     setError('');
+    setInvalid(null);
     try {
       const link = await CreateWorkspaceCall();
       setValues(current => {
@@ -54,13 +58,15 @@ export default function Hash({ hashes, onClose, onSave }: Props) {
 
   const save = () => {
     const normalized = values.map(normalize) as [string, string, string, string];
-    if (values.some((v, i) => v.trim() && !normalized[i])) {
-      setError('Укажите хеш VK или ссылку на звонок VK либо VK WorkSpace.');
-      return;
-    }
-    const nonEmpty = normalized.filter(v => v !== '');
-    if (new Set(nonEmpty).size !== nonEmpty.length) {
-      setError('Каждый хеш можно указать только один раз.');
+    for (const [i, value] of normalized.entries()) {
+      if (!values[i].trim()) continue;
+      const first = normalized.indexOf(value);
+      if (value && first === i) continue;
+      setInvalid(i);
+      setError(value
+        ? `Ссылка в поле ${i + 1} повторяет поле ${first + 1}. Укажите другую или очистите поле.`
+        : `Поле ${i + 1}: укажите хеш VK или ссылку на звонок VK либо VK WorkSpace.`);
+      inputs.current[i]?.focus();
       return;
     }
     onSave(normalized);
@@ -74,17 +80,24 @@ export default function Hash({ hashes, onClose, onSave }: Props) {
           <span className="ui-modal-title">Ссылки на звонки</span>
           <button type="button" className="ui-icon-btn" onClick={onClose} aria-label="Закрыть"><IconX size={18} /></button>
         </div>
-        <div className="sf-form">
-          {error && <p role="alert" className="sf-error">{error}</p>}
-          <p>Оставьте все поля пустыми, чтобы UWDT создавал новую ссылку VK WorkSpace при каждом подключении.</p>
+        <form className="sf-form" onSubmit={event => { event.preventDefault(); if (!creating) save(); }}>
+          <p className="sf-description">Если все поля пустые, UWDT создаёт новую ссылку VK WorkSpace при каждом подключении.</p>
           {values.map((v, i) => (
-            <input key={['hash-a', 'hash-b', 'hash-c', 'hash-d'][i]} className="ui-input" placeholder={`Ссылка или хеш ${i + 1}`} disabled={creating} value={v} onChange={e => set(i, e.target.value)} />
+            <label className="sf-link" key={i}>
+              <span className="sf-link-number" aria-hidden="true">{i + 1}</span>
+              <input ref={node => { inputs.current[i] = node; }}
+                className={invalid === i ? 'ui-input ui-input--error' : 'ui-input'}
+                aria-invalid={invalid === i} aria-describedby={invalid === i ? 'hash-error' : undefined}
+                aria-label={`Ссылка или хеш ${i + 1}`} placeholder="Ссылка или хеш"
+                disabled={creating} value={v} onChange={e => set(i, e.target.value)} />
+            </label>
           ))}
-          <button type="button" className="ui-btn ui-btn--block" disabled={creating || freeSlot < 0} onClick={create}>
+          {error && <p id="hash-error" role="alert" className="sf-error">{error}</p>}
+          <button type="button" className="ui-btn ui-btn--secondary ui-btn--block" disabled={creating || freeSlot < 0} onClick={create}>
             {creating ? 'Создаём ссылку…' : 'Создать ссылку VK WorkSpace'}
           </button>
-          <button type="button" className="ui-btn ui-btn--primary ui-btn--block" disabled={creating} onClick={save}>Сохранить</button>
-        </div>
+          <button type="submit" className="ui-btn ui-btn--primary ui-btn--block" disabled={creating}>Сохранить</button>
+        </form>
     </FormDialog>
   );
 }

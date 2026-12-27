@@ -4,6 +4,7 @@ import { settingsStore } from '../lib/store';
 import type { AppSettings } from '../lib/types';
 import { SetAutoStart, GetAutoStart, GetVersion, GenerateReport, GetObfsAccepted, SetObfsAccepted, SetObfsMode, GetExcludes, GetRussiaDirect, VKAccountStatus, LoginVKAccount, LogoutVKAccount } from '../../wailsjs/go/backend/App';
 import { directCount } from '../lib/presets';
+import Toast from '../components/Toast';
 import Excludes from './Excludes';
 import './Excludes.css';
 import { BrowserOpenURL } from '../../wailsjs/runtime/runtime';
@@ -12,6 +13,22 @@ import './Settings.css';
 
 interface Props {
   onClose: () => void;
+}
+
+function SettingsOverlay({ onClose, title, children }: Props & { title: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="st-overlay" aria-label={title} onCancel={onClose}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      {children}
+      <Toast />
+    </dialog>
+  );
 }
 
 export default function Settings({ onClose }: Props) {
@@ -56,12 +73,12 @@ export default function Settings({ onClose }: Props) {
   }, []);
 
   const handleReport = async () => {
-    const report = await GenerateReport();
-    const mode = settings.obfsMode || 'audio';
-    const accepted = settings.obfsAccepted ? 'да' : 'нет';
-    const transport = settings.turnTcp ? 'TCP' : 'UDP';
-    const full = report + `\n## Settings\n- Obfuscation: ${mode}\n- Obfs accepted: ${accepted}\n- Transport: ${transport}\n`;
-    await navigator.clipboard.writeText(full);
+    try {
+      await navigator.clipboard.writeText(await GenerateReport());
+    } catch {
+      toastStore.show('Не удалось скопировать сводку диагностики');
+      return;
+    }
     setCopiedReport(true);
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     copiedTimerRef.current = setTimeout(() => setCopiedReport(false), 2000);
@@ -106,7 +123,7 @@ export default function Settings({ onClose }: Props) {
 
   return (
     <>
-      <div className="st-overlay" onClick={onClose}>
+      <SettingsOverlay title="Настройки" onClose={onClose}>
         <div className="st-modal" onClick={e => e.stopPropagation()}>
           <div className="st-header">
             <IconSettings2 stroke={2} size={20} />
@@ -163,9 +180,9 @@ export default function Settings({ onClose }: Props) {
           </div>
 
           <div className="st-actions">
-            <button type="button" className={`st-action${copiedReport ? ' st-action--copied' : ''}`} onClick={handleReport}>
+            <button type="button" className={`st-action${copiedReport ? ' st-action--copied' : ''}`} onClick={handleReport} title="Скопировать сводку диагностики без текста журнала" aria-live="polite">
               <IconBug size={14} />
-              {copiedReport ? 'Скопировано!' : 'Отчёт'}
+              {copiedReport ? 'Скопировано!' : 'Копировать сводку'}
             </button>
           </div>
 
@@ -174,7 +191,7 @@ export default function Settings({ onClose }: Props) {
             Поддержать проект
           </button>
         </div>
-      </div>
+      </SettingsOverlay>
 
       {showExcludes && (
         <Excludes onClose={() => {
@@ -184,7 +201,7 @@ export default function Settings({ onClose }: Props) {
       )}
 
       {showObfsModal && (
-        <div className="st-overlay" onClick={() => setShowObfsModal(false)}>
+        <SettingsOverlay title="Режим обфускации" onClose={() => setShowObfsModal(false)}>
           <div className="st-modal st-obfs-modal" onClick={e => e.stopPropagation()}>
             <div className="st-obfs-icon">
               <IconAlertTriangle size={32} />
@@ -203,7 +220,7 @@ export default function Settings({ onClose }: Props) {
               <button type="button" className="st-obfs-btn st-obfs-btn--accept" onClick={handleObfsAccept}>Принимаю</button>
             </div>
           </div>
-        </div>
+        </SettingsOverlay>
       )}
     </>
   );

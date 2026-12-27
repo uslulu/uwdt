@@ -73,7 +73,7 @@ func setTunnelDNSLUID(luid winipcfg.LUID, servers []string, logf wgLogFunc) erro
 	}
 
 	_ = runCmdWindows("ipconfig", "/flushdns") // подменённые ответы из кэша
-	logf("DNS через туннель: " + strings.Join(servers, ", "))
+	logf("DNS через туннель")
 	return nil
 }
 

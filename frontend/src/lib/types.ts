@@ -30,7 +30,7 @@ export interface ExcludeEntry {
   enabled: boolean;
 }
 
-export type TunnelState = 'idle' | 'connecting' | 'connected' | 'disconnecting';
+export type TunnelState = 'idle' | 'connecting' | 'connected' | 'disconnecting' | 'unknown';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   autoStart: true,

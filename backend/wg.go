@@ -1,7 +1,6 @@
 package backend
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -45,6 +44,8 @@ type WG struct {
 	linuxGateway    string
 	ruleMu          sync.Mutex
 	ruleStatus      string
+	dnsWarning      string
+	nextDNSCheck    time.Time
 	builtinWindows  map[string]bool
 	windowsRevision uint64
 	activeRoutes    []string
@@ -79,7 +80,29 @@ type WG struct {
 
 type wgLogFunc func(msg string)
 
+// Preserve a failed rollback even when the caller cancelled setup.
+type rollbackError struct{ cause error }
+
+func (e *rollbackError) Error() string {
+	return "откат настройки туннеля: " + e.cause.Error()
+}
+func (e *rollbackError) Unwrap() error { return e.cause }
+func rollbackFailure(err error) error {
+	var failure *rollbackError
+	if errors.As(err, &failure) {
+		return failure
+	}
+	return nil
+}
+
 func (w *WG) Apply(conf string, turnIPs []string, logf wgLogFunc) error {
+	return w.applyContext(context.Background(), conf, turnIPs, logf)
+}
+
+func (w *WG) applyContext(ctx context.Context, conf string, turnIPs []string, logf wgLogFunc) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if logf == nil {
 		logf = func(msg string) { log.Printf("[WG] %s", msg) }
 	}
@@ -89,7 +112,7 @@ func (w *WG) Apply(conf string, turnIPs []string, logf wgLogFunc) error {
 	case "windows":
 		return w.applyWindows(conf, turnIPs, logf)
 	case "darwin":
-		return w.applyDarwin(conf, turnIPs, logf)
+		return w.applyDarwin(ctx, conf, turnIPs, helperLog(logf))
 	default:
 		return fmt.Errorf("unsupported platform: %s", runtime.GOOS)
 	}
@@ -98,12 +121,19 @@ func (w *WG) Apply(conf string, turnIPs []string, logf wgLogFunc) error {
 // ApplyXray поднимает туннель на движке Xray к серверу из ссылки vless://.
 // serverIPs — адреса сервера: они идут мимо туннеля, иначе Xray зациклится сам на себя.
 func (w *WG) ApplyXray(link string, serverIPs []string, logf wgLogFunc) error {
+	return w.applyXrayContext(context.Background(), link, serverIPs, logf)
+}
+
+func (w *WG) applyXrayContext(ctx context.Context, link string, serverIPs []string, logf wgLogFunc) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if logf == nil {
 		logf = func(msg string) { log.Printf("[XRAY] %s", msg) }
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		return w.applyXrayDarwin(link, serverIPs, logf)
+		return w.applyXrayDarwin(ctx, link, serverIPs, helperLog(logf))
 	case "windows":
 		return w.applyXrayWindows(link, serverIPs, logf)
 	default:
@@ -151,7 +181,7 @@ func (w *WG) refreshTask(logf wgLogFunc) func() {
 	return func() {
 		switch runtime.GOOS {
 		case "darwin":
-			w.refreshExcludesDarwinSession(logf, session)
+			w.refreshExcludesDarwinSession(helperLog(logf), session)
 		case "windows":
 			w.refreshWindowsSession(logf, stop)
 		case "linux":
@@ -269,14 +299,14 @@ func parseWGDNS(conf string) []string {
 
 func parseWGConfig(conf string) (addr, mtu string, allowedIPs []string, wgConf string) {
 	var out strings.Builder
-	scanner := bufio.NewScanner(strings.NewReader(conf))
-	for scanner.Scan() {
-		line := scanner.Text()
-		trimmed := strings.TrimSpace(line)
-		parts := strings.SplitN(trimmed, "=", 2)
-		if len(parts) == 2 {
-			key := strings.ToLower(strings.TrimSpace(parts[0]))
-			val := strings.TrimSpace(parts[1])
+	out.Grow(len(conf))
+	// Lines may contain thousands of AllowedIPs. Scanner's default 64 KiB
+	// token limit used to silently discard the rest of the configuration.
+	for raw := range strings.Lines(conf) {
+		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+		if k, v, ok := strings.Cut(line, "="); ok {
+			key := strings.ToLower(strings.TrimSpace(k))
+			val := strings.TrimSpace(v)
 			switch key {
 			case "address":
 				addr = val
@@ -285,7 +315,7 @@ func parseWGConfig(conf string) (addr, mtu string, allowedIPs []string, wgConf s
 				mtu = val
 				continue
 			case "allowedips":
-				for _, cidr := range strings.Split(val, ",") {
+				for cidr := range strings.SplitSeq(val, ",") {
 					if c := strings.TrimSpace(cidr); c != "" {
 						allowedIPs = append(allowedIPs, c)
 					}
@@ -296,7 +326,8 @@ func parseWGConfig(conf string) (addr, mtu string, allowedIPs []string, wgConf s
 				}
 			}
 		}
-		out.WriteString(line + "\n")
+		out.WriteString(line)
+		out.WriteByte('\n')
 	}
 	wgConf = out.String()
 	return
@@ -539,7 +570,7 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) (result
 	// Create userspace WireGuard device
 	logger := &device.Logger{
 		Verbosef: func(format string, args ...interface{}) {},
-		Errorf:   func(format string, args ...interface{}) { logf(fmt.Sprintf(format, args...)) },
+		Errorf:   func(string, ...interface{}) { logf("Ошибка WireGuard") },
 	}
 	dev := device.NewDevice(tunDev, conn.NewDefaultBind(), logger)
 	w.activeDevice = dev
@@ -597,7 +628,7 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) (result
 			return err
 		}
 		if _, err := w.bulkRoutes(true, gw, user); err != nil {
-			logf(err.Error())
+			logf("Ошибка применения маршрутов исключений")
 			user = nil
 		}
 		w.activeUserExcludes = user
@@ -632,7 +663,7 @@ func (w *WG) applyWindows(conf string, turnIPs []string, logf wgLogFunc) (result
 		return err
 	}
 
-	logf(fmt.Sprintf("Туннель %s поднят, AllowedIPs: %v", wgIface, tunnelRoutes))
+	logf("Туннель WireGuard поднят")
 	go w.refreshWindowsSession(logf, w.refreshStop) // свежие домены, AS и «Россия» — пачкой через API, после подъёма туннеля
 	return nil
 }
@@ -825,7 +856,7 @@ func uapiConf(wgConf string) string {
 		case "endpoint":
 			sb.WriteString("endpoint=" + val + "\n")
 		case "allowedips":
-			for _, cidr := range strings.Split(val, ",") {
+			for cidr := range strings.SplitSeq(val, ",") {
 				if c := strings.TrimSpace(cidr); c != "" {
 					sb.WriteString("allowed_ip=" + c + "\n")
 				}

@@ -20,7 +20,7 @@ export default function Toast() {
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 460, damping: 32 }}
           >
-            {msg}
+            <span role="status">{msg}</span>
             {action && (
               <button type="button" className="toast-btn" onClick={() => toastStore.runAction()}>
                 {action.label}

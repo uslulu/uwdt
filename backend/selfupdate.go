@@ -103,7 +103,10 @@ func downloadParallel(client *http.Client, url string, f *os.File, emit func(int
 	}
 	resp.Body.Close()
 	size := rangeTotal(resp.Header.Get("Content-Range"))
-	if resp.StatusCode != http.StatusPartialContent || size <= 0 || size > maxUpdateSize {
+	if size > maxUpdateSize {
+		return fmt.Errorf("слишком большой файл обновления")
+	}
+	if resp.StatusCode != http.StatusPartialContent || size <= 0 {
 		return downloadSingle(client, url, f, emit)
 	}
 	// Ссылка релиза ведёт редиректом на CDN — дальше качаем с него напрямую
@@ -147,6 +150,9 @@ func downloadRange(client *http.Client, url string, f *os.File, from, to int64, 
 	if resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("HTTP %d на часть %d-%d", resp.StatusCode, from, to)
 	}
+	if resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", from, to, pr.total) {
+		return fmt.Errorf("неверный диапазон обновления")
+	}
 	buf := make([]byte, 64<<10)
 	off := from
 	for off <= to {
@@ -186,7 +192,13 @@ func downloadSingle(client *http.Client, url string, f *os.File, emit func(int))
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	pr := &progress{total: resp.ContentLength, emit: emit}
-	_, err = io.Copy(io.MultiWriter(f, progressFunc(pr.add)), io.LimitReader(resp.Body, maxUpdateSize))
+	if resp.ContentLength > maxUpdateSize {
+		return fmt.Errorf("слишком большой файл обновления")
+	}
+	n, err := io.Copy(io.MultiWriter(f, progressFunc(pr.add)), io.LimitReader(resp.Body, maxUpdateSize+1))
+	if n > maxUpdateSize {
+		return fmt.Errorf("слишком большой файл обновления")
+	}
 	return err
 }
 
@@ -216,6 +228,9 @@ func (a *App) InstallUpdate() error {
 	if !info.Available || info.URL == "" {
 		return fmt.Errorf("подходящей сборки в релизе нет")
 	}
+	if err := authenticateUpdate(info); err != nil {
+		return err
+	}
 	emit := func(pct int) { a.onBridgeEvent("update_progress", pct) }
 	zipPath, err := downloadVerified(info.URL, info.SHA256, emit)
 	if err != nil {
@@ -229,7 +244,9 @@ func (a *App) InstallUpdate() error {
 	}
 	// Туннель снимаем до перезапуска, чтобы маршруты убрал старый процесс
 	if a.bridge != nil {
-		a.bridge.Disconnect()
+		if err := a.bridge.Disconnect(); err != nil {
+			return fmt.Errorf("обновление установлено, автоперезапуск отменён из-за ошибки восстановления сети: %w", err)
+		}
 		time.Sleep(1500 * time.Millisecond)
 	}
 	if err := relaunch(); err != nil {

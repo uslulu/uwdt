@@ -16,12 +16,13 @@ const UpdateRepo = "uslulu/uwdt"
 
 // UpdateInfo — информация о доступном обновлении.
 type UpdateInfo struct {
-	Available bool   `json:"available"` // есть ли обновление
-	Version   string `json:"version"`   // версия обновления
-	URL       string `json:"url"`       // ссылка на скачивание сборки под эту систему
-	Body      string `json:"body"`      // описание изменений (changelog)
-	Page      string `json:"page"`      // страница релиза
-	SHA256    string `json:"-"`         // контрольная сумма сборки от GitHub
+	signatureURL string
+	Available    bool   `json:"available"` // есть ли обновление
+	Version      string `json:"version"`   // версия обновления
+	URL          string `json:"url"`       // ссылка на скачивание сборки под эту систему
+	Body         string `json:"body"`      // описание изменений (changelog)
+	Page         string `json:"page"`      // страница релиза
+	SHA256       string `json:"-"`         // контрольная сумма сборки от GitHub
 }
 
 type ghRelease struct {
@@ -83,9 +84,15 @@ func checkUpdate(client *http.Client, releasesURL, currentVersion, marker string
 				continue
 			}
 			for _, a := range release.Assets {
-				name := strings.ToLower(a.Name)
-				if strings.Contains(name, marker) && strings.HasSuffix(name, ".zip") && a.BrowserDownloadURL != "" {
+				name := "UWDT-" + marker + ".zip"
+				if a.Name == name && a.BrowserDownloadURL != "" {
 					best = &UpdateInfo{Available: true, Version: version, Body: release.Body, Page: release.HTMLURL, URL: a.BrowserDownloadURL, SHA256: strings.TrimPrefix(strings.ToLower(a.Digest), "sha256:")}
+					for _, sig := range release.Assets {
+						if sig.Name == name+".sig" {
+							best.signatureURL = sig.BrowserDownloadURL
+							break
+						}
+					}
 					break
 				}
 			}
