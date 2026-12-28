@@ -1,0 +1,55 @@
+name: Release page
+
+on:
+  release:
+    types: [published, edited]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+  push:
+    branches: [main]
+    paths: [README.md, '.github/releases/**', '.github/workflows/release-page.yml', 'scripts/*release_page.py']
+  pull_request:
+    paths: [README.md, '.github/releases/**', '.github/workflows/release-page.yml', 'scripts/*release_page.py']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && 'main' || github.sha }}
+          persist-credentials: false
+      - run: python3 scripts/test_release_page.py
+  format:
+    needs: check
+    if: >-
+      github.repository == 'uslulu/uwdt' &&
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.event != 'pull_request')) &&
+      (github.event_name != 'release' ||
+        (!github.event.release.prerelease && !github.event.release.draft))
+    permissions:
+      contents: write
+    concurrency: uwdt-release-page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Format stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: python3 scripts/release_page.py --apply --tag "$TAG"
