@@ -2,6 +2,11 @@ package ru.uslulu.uwdt;
 
 import android.app.*;
 import android.content.Intent;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.RemoteException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import android.os.IBinder;
 import android.os.SystemClock;
 import com.wireguard.android.backend.GoBackend;
@@ -59,11 +64,33 @@ public final class SessionService extends Service implements Tunnel {
             getSharedPreferences("device", MODE_PRIVATE).edit().putString("id", id).apply();
         }
         final String device = id;
-        FutureTask<byte[]> task = new FutureTask<>(() ->
-            MainActivity.runCore(link.getBytes(StandardCharsets.UTF_8), device));
-        Diagnostics.mark(this, "04");
-        new Thread(task, "uwdt-core").start();
+        class Connection implements ServiceConnection {
+            final CountDownLatch ready = new CountDownLatch(1);
+            volatile ICore remote;
+            volatile boolean lost;
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                remote = ICore.Stub.asInterface(binder);
+                ready.countDown();
+            }
+            public void onServiceDisconnected(ComponentName name) {
+                lost = true;
+                ready.countDown();
+            }
+        }
+        Connection connection = new Connection();
+        boolean bound = false;
+        FutureTask<byte[]> task = null;
+        ICore core = null;
+        Diagnostics.mark(this, "B3-04");
         try {
+            bound = bindService(new Intent(this, CoreService.class), connection, BIND_AUTO_CREATE);
+            if (!bound || !connection.ready.await(15, TimeUnit.SECONDS) || connection.remote == null)
+                throw new IllegalStateException();
+            if (cancelled) return;
+            final ICore remote = connection.remote;
+            core = remote;
+            task = new FutureTask<>(() -> remote.run(link.getBytes(StandardCharsets.UTF_8), device));
+            new Thread(task, "uwdt-core").start();
             long deadline = SystemClock.elapsedRealtime() + 180000;
             while (!cancelled && !task.isDone()) {
                 if (backend == null) {
@@ -71,9 +98,9 @@ public final class SessionService extends Service implements Tunnel {
                         result = "Сервер не ответил за три минуты";
                         break;
                     }
-                    byte[] data = MainActivity.pollConfig();
+                    byte[] data = remote.poll();
                     if (data != null) {
-                        Diagnostics.mark(this, "05");
+                        Diagnostics.mark(this, "B3-05");
                         String text = new String(data, StandardCharsets.UTF_8);
                         StringBuilder cfg = new StringBuilder();
                         boolean local = false;
@@ -90,14 +117,14 @@ public final class SessionService extends Service implements Tunnel {
                                 cfg.append("ExcludedApplications = ").append(getPackageName()).append('\n');
                         }
                         if (!local) throw new IllegalArgumentException();
-                        Diagnostics.mark(this, "06");
+                        Diagnostics.mark(this, "B3-06");
                         Config config = Config.parse(new ByteArrayInputStream(cfg.toString().getBytes(StandardCharsets.UTF_8)));
                         if (cancelled) break;
-                        Diagnostics.mark(this, "07");
+                        Diagnostics.mark(this, "B3-07");
                         backend = new GoBackend(getApplicationContext());
-                        Diagnostics.mark(this, "08");
+                        Diagnostics.mark(this, "B3-08");
                         if (backend.setState(this, State.UP, config) != State.UP) throw new IllegalStateException();
-                        Diagnostics.mark(this, "09");
+                        Diagnostics.mark(this, "B3-09");
                         status = "VPN включён";
                         getSystemService(NotificationManager.class).notify(1, notification(status));
                     }
@@ -117,11 +144,17 @@ public final class SessionService extends Service implements Tunnel {
             if (backend != null) {
                 try { backend.setState(this, State.DOWN, null); } catch (Exception ignored) {}
             }
-            do {
-                MainActivity.stopCore();
+            if (task != null && !connection.lost) do {
+                try { core.stop(); } catch (RemoteException e) { break; }
                 if (!task.isDone()) SystemClock.sleep(100);
             } while (!task.isDone());
-            Diagnostics.mark(this, "");
+            if (bound) unbindService(connection);
+            if (connection.lost || (core != null && !core.asBinder().isBinderAlive())) {
+                result = "Ядро остановлено · B3-CORE";
+                Diagnostics.mark(this, "B3-CORE");
+            } else {
+                Diagnostics.mark(this, "");
+            }
             status = result;
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();

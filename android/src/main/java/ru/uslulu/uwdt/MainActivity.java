@@ -11,11 +11,7 @@ import android.view.*;
 import android.widget.*;
 
 public final class MainActivity extends Activity {
-    static { System.loadLibrary("uwdt"); }
     private static boolean installed;
-    static native byte[] runCore(byte[] link, String id);
-    static native byte[] pollConfig();
-    static native void stopCore();
 
     private LinearLayout column;
     private TextView status;
@@ -65,7 +61,7 @@ public final class MainActivity extends Activity {
         root.addView(column);
         setContentView(root);
         label("UWDT", 36, 0xff302a26, 0).setTypeface(Typeface.SERIF, Typeface.BOLD);
-        label("ANDROID    /    1.11.0 BETA 2", 12, 0xff915139, 5);
+        label("ANDROID    /    1.11.0 BETA 3", 12, 0xff915139, 5);
         status = label("", 24, 0xff302a26, 48);
         String report = SessionService.active ? "" : Diagnostics.last(this);
         if (!report.isEmpty()) {
