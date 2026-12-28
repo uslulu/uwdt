@@ -6,7 +6,7 @@ import (
 	wails "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const Version = "1.11.1"
+const Version = "1.11.2"
 
 // localTestVersion is set by the linker for standalone local test builds.
 var localTestVersion string

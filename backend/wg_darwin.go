@@ -701,6 +701,16 @@ func runCmdDarwin(name string, args ...string) error {
 // HELPER SIDE (запускается от root: pwdtt --wg-helper …)
 // ═══════════════════════════════════════════════════
 
+// launchd cleans up authtrampoline's process group on idle exit. Keep
+// the authenticated socket as the helper's lifetime link to the app.
+func detachHelperGroup() error {
+	if syscall.Getpgrp() == os.Getpid() {
+		return nil
+	}
+	_, err := syscall.Setsid()
+	return err
+}
+
 // RunWGHelperDarwin — точка входа режима --wg-helper (вызывается из main_darwin.go).
 func RunWGHelperDarwin(args []string) {
 	fs := flag.NewFlagSet("wg-helper", flag.ExitOnError)
@@ -737,6 +747,9 @@ func RunWGHelperDarwin(args []string) {
 	}
 	if *parent <= 0 || checkPeer(hconn, *parent) != nil {
 		return
+	}
+	if err := detachHelperGroup(); err != nil {
+		fail("не удалось отделить helper от группы запуска: %v", err)
 	}
 	reader := helperScanner(hconn)
 	hconn.SetReadDeadline(time.Now().Add(15 * time.Second))
