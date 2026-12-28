@@ -12,7 +12,7 @@ UWDT соединяет устройство с вашим сервером WDTT
 | Система | Установка |
 | --- | --- |
 | Windows 10 и 11, x64 | [Установщик EXE](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-setup-windows-amd64.exe) или [архив ZIP](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-windows-amd64.zip). Для управления туннелем нужны права администратора. |
-| Android 8 и новее, arm64-v8a или x86_64 | [Установить APK · Beta 1](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-1.11.0-beta1-android.apk). Откройте скачанный файл на телефоне. |
+| Android 8 и новее, arm64-v8a или x86_64 | [Установить APK · Beta 3](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-1.11.0-beta3-android.apk). Откройте скачанный файл на телефоне. |
 | macOS 13 и новее | [Apple Silicon](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-macos-arm64.zip) или [Intel](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-macos-amd64.zip). Распакуйте архив и перенесите UWDT в «Программы». |
 | Linux, x64 | [Скачать архив](https://github.com/uslulu/uwdt/releases/download/v1.11.0/UWDT-linux-amd64.tar.gz). Перед запуском установите [зависимости](#запуск-на-linux). |
 
@@ -38,7 +38,7 @@ UWDT соединяет устройство с вашим сервером WDTT
 2. Нажмите **«Подключить»**. Подтвердите создание VPN в системном окне Android.
 3. Проверьте интернет в браузере. Для завершения сеанса нажмите **«Отключить»**.
 
-В Beta 1 профиль не сохраняется на диске. Сохраните исходное сообщение со ссылкой на случай повторного ввода. Подписки по HTTPS, VLESS, вход в VK и исключения из туннеля доступны только в отдельных настольных сборках. [Возможности и ограничения Android](https://github.com/uslulu/uwdt/tree/25b5421b24b925530d0795cacdf9e6c1bc75b751/android).
+В Beta 3 профиль не сохраняется на диске. Сохраните исходное сообщение со ссылкой на случай повторного ввода. Подписки по HTTPS, VLESS, вход в VK и исключения из туннеля доступны только в отдельных настольных сборках. [Возможности и ограничения Android](https://github.com/uslulu/uwdt/tree/78ccf75d47a0ac43dad534824ae157384ae8d79e/android).
 
 ## Если не получается
 
@@ -89,7 +89,7 @@ wdtt://192.0.2.1:56000:56001:0:mypassword:AbCdEfGh,XyZ12345#Мой сервер
 
 ## Сборка из исходников
 
-Для настольной версии 1.11.0 используйте тег [v1.11.0](https://github.com/uslulu/uwdt/tree/v1.11.0). Для Android Beta 1 см. [отдельную инструкцию](https://github.com/uslulu/uwdt/tree/25b5421b24b925530d0795cacdf9e6c1bc75b751/android#сборка).
+Для настольной версии 1.11.0 используйте тег [v1.11.0](https://github.com/uslulu/uwdt/tree/v1.11.0). Для Android Beta 3 см. [отдельную инструкцию](https://github.com/uslulu/uwdt/tree/78ccf75d47a0ac43dad534824ae157384ae8d79e/android#сборка).
 
 **Зависимости:** Go 1.26+, Node.js 22+, [Wails v2](https://wails.io) (v2.14.0)
 
