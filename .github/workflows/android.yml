@@ -83,5 +83,15 @@ jobs:
           adb shell dumpsys activity activities | grep -Ei 'ResumedActivity.*ru.uslulu.uwdt'
           adb shell uiautomator dump /sdcard/ui.xml
           adb shell cat /sdcard/ui.xml | grep -q 'Подключить'
+          coords=$(adb shell cat /sdcard/ui.xml | python3 -c 'import sys,re,xml.etree.ElementTree as ET; node=ET.parse(sys.stdin).find(".//node[@class=\"android.widget.EditText\"]"); x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds"))); print((x+r)//2,(y+b)//2)')
+          adb shell input tap $coords
+          sleep 1
+          adb shell input text https://example.org/test
+          sleep 2
+          adb shell am force-stop ru.uslulu.uwdt
+          adb shell am start -W -n ru.uslulu.uwdt/.MainActivity
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb shell cat /sdcard/ui.xml | grep -q 'Ссылка сохранена'
       - if: failure()
         run: test ! -f emulator.log || tail -60 emulator.log
