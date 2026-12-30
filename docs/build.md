@@ -1,6 +1,6 @@
 # Сборка из исходников
 
-Выберите тег нужного выпуска. Команды ниже приведены для 1.11.0. Для Android Beta 3 см. [отдельную инструкцию](https://github.com/uslulu/uwdt/tree/78ccf75d47a0ac43dad534824ae157384ae8d79e/android#сборка).
+Выберите тег нужного выпуска. Команды ниже приведены для 1.11.0. Для Android Beta 4 см. [отдельную инструкцию](https://github.com/uslulu/uwdt/tree/befa9a977bd3a621d841acd6b02d8dca33bb2128/android#сборка).
 
 **Зависимости:** Go 1.26+, Node.js 22+, [Wails v2](https://wails.io) (v2.14.0)
 

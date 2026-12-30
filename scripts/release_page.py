@@ -62,7 +62,8 @@ def render(tag, body, files, android):
     version, beta = re.fullmatch(APK, android["file"]).groups()
     label = version + (f" Beta {beta}" if beta else "")
     source = android["source"]
-    rows.append(("Android 8+", f"`.apk` · {label} · [исходный код]({URL}/tree/{source}/android) для arm64-v8a и x86_64"))
+    download = f"{URL}/releases/download/{tag}/{android['file']}"
+    rows.append(("Android 8+", f"[{label} (.apk)]({download}) · [исходный код]({URL}/tree/{source}/android) для arm64-v8a и x86_64"))
     table = "\n".join(f"| {os} | {file} |" for os, file in rows)
     result = (f"## Что изменилось\n\n{notes(tag, body)}\n\n## Установка\n\n"
               "Выберите файл в разделе **Assets**.\n\n| Система | Файл |\n| --- | --- |\n" + table)
@@ -86,7 +87,9 @@ def plan(release, android):
             and re.fullmatch("[a-f0-9]{40}", android["source"])
             and re.fullmatch("[a-f0-9]{64}", android["sha256"])):
         raise ValueError("Проверьте android.json")
-    if any(f.endswith(".apk") and f != name for f in files):
+    archived = android.get("archived", {})
+    if any(f.endswith(".apk") and f != name and
+           (f not in archived or files[f] != "sha256:" + archived[f]) for f in files):
         raise ValueError("В релизе другой APK. Проверьте android.json и Assets")
     if name in files and files[name] != "sha256:" + android["sha256"]:
         raise ValueError("Контрольная сумма APK не совпала")

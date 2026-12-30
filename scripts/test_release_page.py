@@ -42,6 +42,16 @@ class Page(unittest.TestCase):
         self.release["assets"] = []
         self.assertRaises(ValueError, p.plan, self.release, self.android)
 
+    def test_archived(self):
+        self.android["archived"] = {"old.apk": "a" * 64}
+        asset = dict(name="old.apk", digest="sha256:" + "a" * 64, state="uploaded")
+        self.release["assets"].append(asset)
+        upload, page = p.plan(self.release, self.android)
+        self.assertTrue(upload)
+        self.assertIn(self.android["file"], page["body"])
+        asset["digest"] = "bad"
+        self.assertRaises(ValueError, p.plan, self.release, self.android)
+
     def test_skip(self):
         for change in [dict(draft=True), dict(prerelease=True), dict(tag_name="v1.11.0")]:
             self.assertIsNone(p.plan(dict(self.release, **change), self.android))

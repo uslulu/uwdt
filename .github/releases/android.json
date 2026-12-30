@@ -1,6 +1,9 @@
 {
-  "tag": "v1.11.0",
-  "file": "UWDT-1.11.0-beta3-android.apk",
-  "sha256": "0a6450582c987cbd700a86891e37a6c3d0b1d5f050e22402cf54c17273216681",
-  "source": "78ccf75d47a0ac43dad534824ae157384ae8d79e"
+  "tag": "v1.11.2",
+  "file": "UWDT-1.11.0-beta4-android.apk",
+  "sha256": "0f0e0794543fcaf7bd9b00f4bde294cfec744412f26da494e40031d00a7fc304",
+  "source": "befa9a977bd3a621d841acd6b02d8dca33bb2128",
+  "archived": {
+    "UWDT-1.11.0-beta3-android.apk": "0a6450582c987cbd700a86891e37a6c3d0b1d5f050e22402cf54c17273216681"
+  }
 }
